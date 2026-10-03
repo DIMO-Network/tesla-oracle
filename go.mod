@@ -10,6 +10,7 @@ require (
 	github.com/DIMO-Network/oracle-certs v0.1.0
 	github.com/DIMO-Network/shared v1.1.9
 	github.com/DIMO-Network/synthetic-wallet-instance v0.0.0-20260403133324-8f0e4084aa74
+	github.com/DIMO-Network/token-exchange-api v0.4.1-0.20261003032931-24b46c97a0fb
 	github.com/IBM/sarama v1.61.1
 	github.com/aarondl/null/v8 v8.1.3
 	github.com/aarondl/sqlboiler/v4 v4.19.7
