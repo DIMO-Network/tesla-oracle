@@ -66,6 +66,12 @@ func (d *DISClient) Send(ctx context.Context, data []byte) error {
 	defer timer.ObserveDuration()
 
 	for i := 0; i < d.retry; i++ {
+		if i > 0 {
+			if err := d.backoff(ctx); err != nil {
+				return err
+			}
+		}
+
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.host.String(), bytes.NewBuffer(data))
 		if err != nil {
 			return err
@@ -73,8 +79,10 @@ func (d *DISClient) Send(ctx context.Context, data []byte) error {
 
 		resp, err := d.client.Do(req)
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return fmt.Errorf("sending to DIS: %w", ctxErr)
+			}
 			d.logger.Err(err).Int("retryAttempt", i).Msgf("failed to send http request to DIS. retrying in %d seconds", d.retryBackoffSeconds)
-			time.Sleep(time.Duration(d.retryBackoffSeconds) * time.Second)
 			continue
 		}
 		_ = resp.Body.Close()
@@ -84,14 +92,33 @@ func (d *DISClient) Send(ctx context.Context, data []byte) error {
 			return nil
 		}
 
-		if resp.StatusCode < http.StatusInternalServerError {
+		if !retryableStatus(resp.StatusCode) {
 			err := fmt.Errorf("invalid status code, not retrying: %d", resp.StatusCode)
 			d.logger.Err(err).Msg("failed to send to DIS")
 			return nil
 		}
 
-		time.Sleep(time.Duration(d.retryBackoffSeconds) * time.Second)
+		d.logger.Warn().Int("status", resp.StatusCode).Int("retryAttempt", i).Msgf("DIS did not accept the batch. retrying in %d seconds", d.retryBackoffSeconds)
 	}
 
 	return fmt.Errorf("failed to send data to DIS: retry limit %d exceeded", d.retry)
+}
+
+// backoff waits retryBackoffSeconds, returning early with the context's error if it is canceled.
+func (d *DISClient) backoff(ctx context.Context) error {
+	t := time.NewTimer(time.Duration(d.retryBackoffSeconds) * time.Second)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("sending to DIS: %w", ctx.Err())
+	case <-t.C:
+		return nil
+	}
+}
+
+// retryableStatus reports whether DIS may accept the same batch on a later attempt.
+// 408 means DIS's pipeline did not ack the request in time, 429 is a rate limit, and 5xx are
+// server failures. Any other non-200 status is a rejection of the payload itself.
+func retryableStatus(code int) bool {
+	return code == http.StatusRequestTimeout || code == http.StatusTooManyRequests || code >= http.StatusInternalServerError
 }

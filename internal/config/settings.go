@@ -73,6 +73,7 @@ type Settings struct {
 	TeslaDISCACert                  string `yaml:"TESLA_DIS_CA_CERT"`
 	TeslaDISHost                    string `yaml:"TESLA_DIS_HOST"`
 	TelemetryBatcherDurationSeconds int    `yaml:"BATCHER_DURATION_SECONDS"`
+	TelemetryBatcherMaxBytes        int    `yaml:"BATCHER_MAX_BYTES"`
 	TelemetryRetryBackoffSeconds    int    `yaml:"RETRY_BACKOFF_SECONDS"`
 	TelemetryDISRetryLimit          int    `yaml:"DIS_RETRY_LIMIT"`
 	TelemetryMappingRefreshInterval string `yaml:"MAPPING_REFRESH_INTERVAL"`
