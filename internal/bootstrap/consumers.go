@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/DIMO-Network/tesla-oracle/internal/config"
 	"github.com/DIMO-Network/tesla-oracle/internal/consumer"
@@ -75,19 +76,11 @@ func (cm *ConsumerManager) startTelemetryConsumer(ctx context.Context, group *er
 		return fmt.Errorf("error creating telemetry consumer group: %w", err)
 	}
 
+	topics := strings.Split(cm.services.TelemetryRuntime.Topic, ",")
 	group.Go(func() error {
-		for {
-			cm.logger.Info().Msgf("starting telemetry consumer: %s", cm.services.TelemetryRuntime.Topic)
-			if err := cGroup.Consume(ctx, strings.Split(cm.services.TelemetryRuntime.Topic, ","), cm.services.TelemetryRuntime.Processor); err != nil {
-				if errors.Is(err, sarama.ErrClosedConsumerGroup) {
-					return nil
-				}
-				return err
-			}
-			if ctx.Err() != nil {
-				return nil
-			}
-		}
+		return consumeLoop(ctx, cm.logger, cm.services.TelemetryRuntime.Topic, func(ctx context.Context) error {
+			return cGroup.Consume(ctx, topics, cm.services.TelemetryRuntime.Processor)
+		})
 	})
 
 	cm.logger.Info().Msgf("Started telemetry consumer for topic: %s", cm.services.TelemetryRuntime.Topic)
@@ -96,16 +89,41 @@ func (cm *ConsumerManager) startTelemetryConsumer(ctx context.Context, group *er
 
 // runContractEventConsumer runs the contract event consumer with retry logic
 func (cm *ConsumerManager) runContractEventConsumer(ctx context.Context, proc *consumer.Processor, consumer sarama.ConsumerGroup, topic string) error {
+	return consumeLoop(ctx, cm.logger, topic, func(ctx context.Context) error {
+		return consumer.Consume(ctx, []string{topic}, proc)
+	})
+}
+
+// Backoff bounds between failed Consume calls. Variables so tests can shorten them.
+var (
+	consumeRetryMin = time.Second
+	consumeRetryMax = 30 * time.Second
+)
+
+// consumeLoop calls consume until ctx is done or the consumer group is closed.
+// Consume returns nil after every rebalance, and returns an error when a broker
+// goes away (EOF, coordinator moved), which is routine during a Kafka rolling
+// restart; those errors are logged and retried with capped exponential backoff
+// instead of stopping the process.
+func consumeLoop(ctx context.Context, logger *zerolog.Logger, name string, consume func(context.Context) error) error {
+	backoff := consumeRetryMin
 	for {
-		cm.logger.Info().Msgf("starting consumer: %s", topic)
-		if err := consumer.Consume(ctx, []string{topic}, proc); err != nil {
-			if errors.Is(err, sarama.ErrClosedConsumerGroup) {
-				return nil
-			}
-			return err
-		}
-		if ctx.Err() != nil {
+		logger.Info().Msgf("starting consumer: %s", name)
+		err := consume(ctx)
+		if errors.Is(err, sarama.ErrClosedConsumerGroup) || ctx.Err() != nil {
 			return nil
 		}
+		if err == nil {
+			backoff = consumeRetryMin
+			continue
+		}
+
+		logger.Warn().Err(err).Str("consumer", name).Dur("retryIn", backoff).Msg("Kafka consume failed, retrying.")
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, consumeRetryMax)
 	}
 }
