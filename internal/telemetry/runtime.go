@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"crypto/tls"
 	"fmt"
 	"time"
 
@@ -28,7 +29,7 @@ type Runtime struct {
 	Topic     string
 }
 
-func NewRuntime(settings *config.Settings, logger *zerolog.Logger, walletService wallet.SDWalletsAPI, lookup service.SyntheticDeviceLookupService) (*Runtime, error) {
+func NewRuntime(settings *config.Settings, logger *zerolog.Logger, walletService wallet.SDWalletsAPI, lookup service.SyntheticDeviceLookupService, disTLS *tls.Config) (*Runtime, error) {
 	if settings.TeslaTelemetryTopic == "" {
 		return nil, fmt.Errorf("TESLA_TELEMETRY_TOPIC is required")
 	}
@@ -41,15 +42,6 @@ func NewRuntime(settings *config.Settings, logger *zerolog.Logger, walletService
 	if settings.TeslaDISHost == "" {
 		return nil, fmt.Errorf("TESLA_DIS_HOST is required")
 	}
-	if settings.TeslaDISClientTLSCert == "" {
-		return nil, fmt.Errorf("TESLA_DIS_CLIENT_TLS_CERT is required")
-	}
-	if settings.TeslaDISClientTLSKey == "" {
-		return nil, fmt.Errorf("TESLA_DIS_CLIENT_TLS_KEY is required")
-	}
-	if settings.TeslaDISCACert == "" {
-		return nil, fmt.Errorf("TESLA_DIS_CA_CERT is required")
-	}
 
 	mapRefreshDur, err := time.ParseDuration(settings.TelemetryMappingRefreshInterval)
 	if err != nil {
@@ -57,9 +49,7 @@ func NewRuntime(settings *config.Settings, logger *zerolog.Logger, walletService
 	}
 
 	disClient, err := NewDISClient(
-		settings.TeslaDISClientTLSCert,
-		settings.TeslaDISClientTLSKey,
-		settings.TeslaDISCACert,
+		disTLS,
 		settings.TeslaDISHost,
 		settings.TelemetryRetryBackoffSeconds,
 		settings.TelemetryDISRetryLimit,

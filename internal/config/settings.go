@@ -71,6 +71,10 @@ type Settings struct {
 	TeslaDISClientTLSCert           string `yaml:"TESLA_DIS_CLIENT_TLS_CERT"`
 	TeslaDISClientTLSKey            string `yaml:"TESLA_DIS_CLIENT_TLS_KEY"`
 	TeslaDISCACert                  string `yaml:"TESLA_DIS_CA_CERT"`
+	TeslaDISWalletPrivateKey        string `yaml:"TESLA_DIS_WALLET_PRIVATE_KEY"`
+	StepCAURL                       string `yaml:"STEP_CA_URL"`
+	CAConfigURL                     string `yaml:"CA_CONFIG_URL"`
+	DISCertRenewBefore              string `yaml:"DIS_CERT_RENEW_BEFORE"`
 	TeslaDISHost                    string `yaml:"TESLA_DIS_HOST"`
 	TelemetryBatcherDurationSeconds int    `yaml:"BATCHER_DURATION_SECONDS"`
 	TelemetryBatcherMaxBytes        int    `yaml:"BATCHER_MAX_BYTES"`

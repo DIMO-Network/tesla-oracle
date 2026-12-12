@@ -20,6 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/rs/zerolog"
@@ -79,10 +80,15 @@ func InitializeServices(ctx context.Context, logger *zerolog.Logger, settings *c
 
 	syntheticDeviceLookup := service.NewSyntheticDeviceLookupService(repositories.Vehicle)
 
+	// One TLS config (and one renewer in wallet mode) shared by both DIS clients.
+	disTLS, disCertNotAfter, err := telemetry.NewDISTLSConfig(ctx, logger, settings)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build DIS TLS config: %w", err)
+	}
+	registerDISCertGauge(disCertNotAfter)
+
 	legacyDISClient, err := telemetry.NewDISClient(
-		settings.TeslaDISClientTLSCert,
-		settings.TeslaDISClientTLSKey,
-		settings.TeslaDISCACert,
+		disTLS,
 		settings.TeslaDISHost,
 		settings.TelemetryRetryBackoffSeconds,
 		settings.TelemetryDISRetryLimit,
@@ -116,7 +122,7 @@ func InitializeServices(ctx context.Context, logger *zerolog.Logger, settings *c
 	// Initialize VehicleOnboardService
 	vehicleOnboardService := service.NewVehicleOnboardService(settings, logger, identityService, riverClient, walletService, transactionsClient, repositories)
 
-	telemetryRuntime, err := telemetry.NewRuntime(settings, logger, walletService, syntheticDeviceLookup)
+	telemetryRuntime, err := telemetry.NewRuntime(settings, logger, walletService, syntheticDeviceLookup, disTLS)
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize telemetry runtime: %w", err)
 	}
@@ -260,4 +266,12 @@ func (s *Services) Cleanup() {
 		_ = s.DB.DBS().Writer.Close()
 		_ = s.DB.DBS().Reader.Close()
 	}
+}
+
+// registerDISCertGauge exports the NotAfter (unix seconds) of the DIS client certificate in use.
+func registerDISCertGauge(notAfter func() time.Time) {
+	prometheus.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "dis_client_cert_not_after_seconds",
+		Help: "Unix time at which the DIS mTLS client certificate currently in use expires.",
+	}, func() float64 { return float64(notAfter().Unix()) }))
 }
