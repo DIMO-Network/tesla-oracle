@@ -2,7 +2,7 @@ replicaCount: 1
 image:
   repository: dimozone/tesla-oracle
   pullPolicy: IfNotPresent
-  tag: fd753c0
+  tag: 160dc7a
 imagePullSecrets: []
 nameOverride: ''
 fullnameOverride: ''
@@ -205,7 +205,6 @@ kafka:
   topics: []
 alerts:
   enabled: true
-  # Tesla telemetry messages waiting before TeslaTelemetryConsumerLagging fires.
   lagThreshold: 50000
 serviceMonitor:
   enabled: true
