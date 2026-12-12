@@ -3,6 +3,8 @@ package telemetry
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/DIMO-Network/cloudevent"
@@ -52,6 +54,7 @@ func TestBatcherBatchesByVehicleTokenAndSignsPayload(t *testing.T) {
 		common.HexToAddress("0x78513c8CB4D6B6079f813850376bc9c7fc8aE67f"),
 		"0xc4035Fecb1cc906130423EF05f9C20977F643722",
 		80002,
+		0,
 		&logger,
 	)
 
@@ -82,4 +85,93 @@ func TestBatcherBatchesByVehicleTokenAndSignsPayload(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(event.Data, &data))
 	require.Len(t, data.Payloads, 2)
+}
+
+func newTestBatcher(sender Sender, maxBatchBytes int) *Batcher {
+	logger := zerolog.Nop()
+	return NewBatcher(
+		sender,
+		&stubWallet{},
+		common.HexToAddress("0x45fbCD3ef7361d156e8b16F5538AE36DEdf61Da8"),
+		common.HexToAddress("0x78513c8CB4D6B6079f813850376bc9c7fc8aE67f"),
+		"0xc4035Fecb1cc906130423EF05f9C20977F643722",
+		80002,
+		maxBatchBytes,
+		&logger,
+	)
+}
+
+func vehiclePayload(vehicleTokenID uint64, data string) VehicleMetadata {
+	return VehicleMetadata{
+		synthDevices: []syntheticDeviceMetadata{
+			{vehicleTokenID: vehicleTokenID, tokenID: vehicleTokenID + 1000, walletChildNum: vehicleTokenID},
+		},
+		data: []byte(data),
+	}
+}
+
+func TestBatcherSendDataStopsWhenContextCanceled(t *testing.T) {
+	sender := &stubSender{}
+	batcher := newTestBatcher(sender, 0)
+	batcher.Add(vehiclePayload(1, `{"a":1}`))
+	batcher.Add(vehiclePayload(2, `{"a":2}`))
+	batcher.Add(vehiclePayload(3, `{"a":3}`))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := batcher.SendData(ctx)
+
+	require.ErrorIs(t, err, context.Canceled)
+	require.Empty(t, sender.payloads, "no vehicle is sent once the session is gone")
+	require.Len(t, batcher.batchByTokenID, 3, "unsent batches are kept")
+}
+
+func TestBatcherFullWhenVehicleBatchReachesMaxBytes(t *testing.T) {
+	batcher := newTestBatcher(&stubSender{}, 10)
+
+	batcher.Add(vehiclePayload(1, "123456"))
+	batcher.Add(vehiclePayload(2, "123456"))
+	require.False(t, batcher.Full(), "6 bytes per vehicle is under the 10 byte cap")
+
+	batcher.Add(vehiclePayload(1, "123456"))
+	require.True(t, batcher.Full(), "vehicle 1 holds 12 bytes")
+}
+
+func TestBatcherNotFullAfterSuccessfulSend(t *testing.T) {
+	batcher := newTestBatcher(&stubSender{}, 10)
+	batcher.Add(vehiclePayload(1, "123456789012"))
+	require.True(t, batcher.Full())
+
+	require.NoError(t, batcher.SendData(context.Background()))
+
+	require.False(t, batcher.Full())
+}
+
+func TestBatcherStaysFullWhileSendFails(t *testing.T) {
+	batcher := newTestBatcher(&stubSender{err: errors.New("dis down")}, 10)
+	batcher.Add(vehiclePayload(1, "123456789012"))
+
+	require.Error(t, batcher.SendData(context.Background()))
+
+	require.True(t, batcher.Full())
+}
+
+func TestBatcherWithoutLimitIsNeverFull(t *testing.T) {
+	batcher := newTestBatcher(&stubSender{}, 0)
+	batcher.Add(vehiclePayload(1, strings.Repeat("x", 1<<20)))
+
+	require.False(t, batcher.Full())
+}
+
+func TestBatcherForkKeepsLimitAndStartsEmpty(t *testing.T) {
+	parent := newTestBatcher(&stubSender{}, 10)
+	parent.Add(vehiclePayload(1, "1"))
+
+	child := parent.fork()
+	require.Empty(t, child.batchByTokenID)
+
+	child.Add(vehiclePayload(1, "123456789012"))
+	require.True(t, child.Full())
+	require.False(t, parent.Full())
 }

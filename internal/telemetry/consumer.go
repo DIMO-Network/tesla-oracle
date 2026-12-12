@@ -35,22 +35,25 @@ func (p Processor) Setup(_ sarama.ConsumerGroupSession) error   { return nil }
 func (p Processor) Cleanup(_ sarama.ConsumerGroupSession) error { return nil }
 
 func (p Processor) ConsumeClaim(session sarama.ConsumerGroupSession, claim sarama.ConsumerGroupClaim) error {
-	batcher := Batcher{
-		batchByTokenID:      map[uint64]batch{},
-		disClient:           p.batcher.disClient,
-		swalletClient:       p.batcher.swalletClient,
-		vehicleContract:     p.batcher.vehicleContract,
-		synthDeviceContract: p.batcher.synthDeviceContract,
-		teslaConnectionAddr: p.batcher.teslaConnectionAddr,
-		chainID:             p.batcher.chainID,
-		logger:              p.batcher.logger,
-	}
+	batcher := p.batcher.fork()
 
 	ticker := time.NewTicker(p.waitFor)
 	defer ticker.Stop()
 
 	var lastOff int64 = -1
 	for {
+		if batcher.Full() {
+			// A vehicle's batch hit the size cap and DIS has not accepted it yet. Stop reading so
+			// the batch cannot keep growing; retry on each tick until it is sent or the session ends.
+			select {
+			case <-session.Context().Done():
+				return nil
+			case <-ticker.C:
+				p.flush(session, claim, batcher, lastOff)
+			}
+			continue
+		}
+
 		select {
 		case <-session.Context().Done():
 			return nil
@@ -83,19 +86,28 @@ func (p Processor) ConsumeClaim(session sarama.ConsumerGroupSession, claim saram
 				})
 			}
 			lastOff = msg.Offset
-		case <-ticker.C:
-			start := time.Now()
-			err := batcher.SendData(session.Context())
-			if err != nil {
-				p.logger.Err(err).Msg("failed to send messages to DIS")
-				totalWindowProcessingDuration.WithLabelValues("error").Observe(time.Since(start).Seconds())
-				continue
-			}
 
-			if lastOff != -1 {
-				session.MarkOffset(claim.Topic(), claim.Partition(), lastOff+1, "")
+			if batcher.Full() {
+				p.flush(session, claim, batcher, lastOff)
 			}
-			totalWindowProcessingDuration.WithLabelValues("success").Observe(time.Since(start).Seconds())
+		case <-ticker.C:
+			p.flush(session, claim, batcher, lastOff)
 		}
 	}
+}
+
+// flush sends every pending batch and, only if all of them were accepted, marks the claim's
+// offset past lastOff. Unsent batches stay in the batcher for the next attempt.
+func (p Processor) flush(session sarama.ConsumerGroupSession, claim sarama.ConsumerGroupClaim, batcher *Batcher, lastOff int64) {
+	start := time.Now()
+	if err := batcher.SendData(session.Context()); err != nil {
+		p.logger.Err(err).Msg("failed to send messages to DIS")
+		totalWindowProcessingDuration.WithLabelValues("error").Observe(time.Since(start).Seconds())
+		return
+	}
+
+	if lastOff != -1 {
+		session.MarkOffset(claim.Topic(), claim.Partition(), lastOff+1, "")
+	}
+	totalWindowProcessingDuration.WithLabelValues("success").Observe(time.Since(start).Seconds())
 }

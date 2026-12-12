@@ -32,7 +32,12 @@ type syntheticDeviceMetadata struct {
 }
 
 type Batcher struct {
-	batchByTokenID      map[uint64]batch
+	batchByTokenID map[uint64]batch
+	// maxBatchBytes caps the payload bytes held for one vehicle before the batcher reports Full;
+	// zero or less means no cap.
+	maxBatchBytes int
+	// fullBatches counts vehicle batches at or over maxBatchBytes.
+	fullBatches         int
 	disClient           Sender
 	swalletClient       wallet.SDWalletsAPI
 	vehicleContract     common.Address
@@ -45,6 +50,7 @@ type Batcher struct {
 type batch struct {
 	cloudEvent     cloudevent.CloudEvent[cloudEventData]
 	walletChildNum uint64
+	payloadBytes   int
 }
 
 type cloudEventData struct {
@@ -58,10 +64,12 @@ func NewBatcher(
 	synthDeviceContract common.Address,
 	teslaConnectionAddr string,
 	chainID int,
+	maxBatchBytes int,
 	logger *zerolog.Logger,
 ) *Batcher {
 	return &Batcher{
 		batchByTokenID:      map[uint64]batch{},
+		maxBatchBytes:       maxBatchBytes,
 		disClient:           disClient,
 		swalletClient:       swalletClient,
 		vehicleContract:     vehicleContract,
@@ -72,6 +80,20 @@ func NewBatcher(
 	}
 }
 
+// fork returns an empty Batcher with the same clients, identity and batch limit, for one claim.
+func (b *Batcher) fork() *Batcher {
+	return NewBatcher(
+		b.disClient,
+		b.swalletClient,
+		b.vehicleContract,
+		b.synthDeviceContract,
+		b.teslaConnectionAddr,
+		b.chainID,
+		b.maxBatchBytes,
+		b.logger,
+	)
+}
+
 func (b *Batcher) Add(payload VehicleMetadata) {
 	for _, sd := range payload.synthDevices {
 		event, ok := b.batchByTokenID[sd.vehicleTokenID]
@@ -80,9 +102,24 @@ func (b *Batcher) Add(payload VehicleMetadata) {
 			event.walletChildNum = sd.walletChildNum
 		}
 
+		wasFull := b.isFull(event)
 		event.cloudEvent.Data.Payloads = append(event.cloudEvent.Data.Payloads, payload.data)
+		event.payloadBytes += len(payload.data)
+		if !wasFull && b.isFull(event) {
+			b.fullBatches++
+		}
 		b.batchByTokenID[sd.vehicleTokenID] = event
 	}
+}
+
+// Full reports whether any vehicle's batch has reached maxBatchBytes and should be sent before
+// more messages are added.
+func (b *Batcher) Full() bool {
+	return b.fullBatches > 0
+}
+
+func (b *Batcher) isFull(event batch) bool {
+	return b.maxBatchBytes > 0 && event.payloadBytes >= b.maxBatchBytes
 }
 
 func (b *Batcher) SendData(ctx context.Context) error {
@@ -92,6 +129,10 @@ func (b *Batcher) SendData(ctx context.Context) error {
 
 	var errs error
 	for vehTokenID, batchedCloudEvent := range b.batchByTokenID {
+		if err := ctx.Err(); err != nil {
+			// The session is gone (rebalance or shutdown); keep the rest for whoever owns the partition next.
+			return errors.Join(errs, fmt.Errorf("stopped sending batches: %w", err))
+		}
 		vehiclesTransmittingData.Inc()
 		if err := b.signAndSendStatus(ctx, batchedCloudEvent); err != nil {
 			b.logger.Err(err).Msgf("failed signing and sending status: %s", batchedCloudEvent.cloudEvent.Subject)
@@ -99,6 +140,9 @@ func (b *Batcher) SendData(ctx context.Context) error {
 			continue
 		}
 
+		if b.isFull(batchedCloudEvent) {
+			b.fullBatches--
+		}
 		delete(b.batchByTokenID, vehTokenID)
 	}
 

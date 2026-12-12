@@ -10,6 +10,18 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// defaultBatcherMaxBytes caps one vehicle's batched payload bytes when BATCHER_MAX_BYTES is unset.
+// A normal 10s window for one Tesla is a few KB; the cap only bites while draining a backlog,
+// where an uncapped window grew past Kafka's message size limit in DIS.
+const defaultBatcherMaxBytes = 256 << 10
+
+func batcherMaxBytes(settings *config.Settings) int {
+	if settings.TelemetryBatcherMaxBytes <= 0 {
+		return defaultBatcherMaxBytes
+	}
+	return settings.TelemetryBatcherMaxBytes
+}
+
 type Runtime struct {
 	Processor *Processor
 	Group     string
@@ -64,6 +76,7 @@ func NewRuntime(settings *config.Settings, logger *zerolog.Logger, walletService
 		settings.SyntheticNftAddress,
 		settings.TeslaConnectionAddr,
 		settings.ChainID,
+		batcherMaxBytes(settings),
 		logger,
 	)
 	vinMap := NewVINMap(lookup, mapRefreshDur, logger)
