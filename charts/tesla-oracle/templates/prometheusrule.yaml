@@ -1,0 +1,38 @@
+{{- if .Values.alerts.enabled }}
+{{- $sel := printf "namespace=%q, consumergroup=%q, topic=%q" .Release.Namespace .Values.env.TESLA_TELEMETRY_GROUP .Values.env.TESLA_TELEMETRY_TOPIC }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "tesla-oracle.fullname" . }}-alerts
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tesla-oracle.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: tesla-oracle
+      rules:
+        - alert: TeslaTelemetryConsumerStalled
+          # Messages are waiting but the committed offset has not moved in 15m. On 2026-12-10 an
+          # expired DIS client cert held tesla-oracle here for 46h and only the generic lag warning fired.
+          expr: >-
+            sum(kafka_consumergroup_lag{ {{- $sel -}} }) > 50
+            and
+            sum(delta(kafka_consumergroup_current_offset{ {{- $sel -}} }[15m])) <= 0
+          for: 10m
+          labels:
+            severity: critical
+            service: tesla-oracle
+          annotations:
+            summary: "tesla-oracle stopped consuming: Tesla telemetry is not reaching DIS"
+            description: "Consumer group {{ .Values.env.TESLA_TELEMETRY_GROUP }} has not committed an offset on {{ .Values.env.TESLA_TELEMETRY_TOPIC }} for 25 minutes and {{ "{{" }} $value {{ "}}" }} messages are waiting. Check tesla-oracle logs for DIS errors (an expired prod/connections/tesla cert looks exactly like this) and for pods stuck after a rebalance."
+        - alert: TeslaTelemetryConsumerLagging
+          # Consuming, but too slowly to keep up. Normal lag stays under ~2k.
+          expr: sum(kafka_consumergroup_lag{ {{- $sel -}} }) > {{ .Values.alerts.lagThreshold }}
+          for: 15m
+          labels:
+            severity: critical
+            service: tesla-oracle
+          annotations:
+            summary: "tesla-oracle is falling behind on Tesla telemetry"
+            description: "Consumer group {{ .Values.env.TESLA_TELEMETRY_GROUP }} has had more than {{ .Values.alerts.lagThreshold }} messages waiting on {{ .Values.env.TESLA_TELEMETRY_TOPIC }} for 15 minutes (now {{ "{{" }} $value {{ "}}" }}). Check DIS for 408s or stalls and tesla-oracle for pods stuck after a rebalance."
+{{- end }}
