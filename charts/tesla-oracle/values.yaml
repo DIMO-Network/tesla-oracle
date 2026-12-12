@@ -203,6 +203,10 @@ terminationGracePeriodSeconds: 300
 kafka:
   clusterName: kafka-dev-dimo-kafka
   topics: []
+alerts:
+  enabled: true
+  # Tesla telemetry messages waiting before TeslaTelemetryConsumerLagging fires.
+  lagThreshold: 50000
 serviceMonitor:
   enabled: true
   path: /metrics
