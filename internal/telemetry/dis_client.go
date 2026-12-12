@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -26,22 +25,11 @@ type DISClient struct {
 	logger              *zerolog.Logger
 }
 
-func NewDISClient(clientTLSCert, clientTLSKey, caCert, host string, retryBackoffSeconds int, retry int, logger *zerolog.Logger) (*DISClient, error) {
-	disCert, err := tls.X509KeyPair([]byte(clientTLSCert), []byte(clientTLSKey))
-	if err != nil {
-		return nil, fmt.Errorf("failed to create cert key pair: %w", err)
+// NewDISClient builds a DIS client. The TLS config is cloned, so callers may share one.
+func NewDISClient(tlsConfig *tls.Config, host string, retryBackoffSeconds int, retry int, logger *zerolog.Logger) (*DISClient, error) {
+	if tlsConfig == nil {
+		return nil, fmt.Errorf("tls config is required")
 	}
-
-	disCertPool := x509.NewCertPool()
-	if ok := disCertPool.AppendCertsFromPEM([]byte(caCert)); !ok {
-		return nil, fmt.Errorf("failed to parse certificates")
-	}
-
-	tlsConfig := tls.Config{
-		Certificates: []tls.Certificate{disCert},
-		RootCAs:      disCertPool,
-	}
-
 	parsedURL, err := url.ParseRequestURI(host)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse url: %w", err)
@@ -50,7 +38,7 @@ func NewDISClient(clientTLSCert, clientTLSKey, caCert, host string, retryBackoff
 	return &DISClient{
 		client: &http.Client{
 			Transport: &http.Transport{
-				TLSClientConfig: &tlsConfig,
+				TLSClientConfig: tlsConfig.Clone(),
 			},
 			Timeout: 30 * time.Second,
 		},

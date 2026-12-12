@@ -3,6 +3,10 @@ image:
   repository: dimozone/tesla-oracle
   pullPolicy: IfNotPresent
   tag: 0.7.2
+disWallet:
+  enabled: false
+disCertAlerts:
+  enabled: false
 env:
   LOG_LEVEL: info
   ENVIRONMENT: prod
@@ -78,6 +82,8 @@ env:
     S3DLyR4CIFH8u8vmR7X9xhNO8ELbjWJDLWoZYgL9O/CjXW+964jd
     -----END CERTIFICATE-----
   TESLA_DIS_HOST: https://dis.dimo.zone
+  STEP_CA_URL: https://cae.dimo.zone
+  CA_CONFIG_URL: https://device-config.dimo.xyz
   BATCHER_DURATION_SECONDS: 10
   BATCHER_MAX_BYTES: 262144
   RETRY_BACKOFF_SECONDS: 5

@@ -20,6 +20,10 @@ securityContext:
   capabilities:
     drop:
       - all
+disWallet:
+  enabled: false
+disCertAlerts:
+  enabled: false
 env:
   LOG_LEVEL: debug
   ENVIRONMENT: dev
