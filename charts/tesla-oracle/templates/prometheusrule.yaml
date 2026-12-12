@@ -1,4 +1,4 @@
-{{- if or .Values.alerts.enabled .Values.disWallet.enabled }}
+{{- if or .Values.alerts.enabled .Values.disCertAlerts.enabled }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -37,7 +37,7 @@ spec:
             summary: "tesla-oracle is falling behind on Tesla telemetry"
             description: "Consumer group {{ .Values.env.TESLA_TELEMETRY_GROUP }} has had more than {{ .Values.alerts.lagThreshold }} messages waiting on {{ .Values.env.TESLA_TELEMETRY_TOPIC }} for 15 minutes (now {{ "{{" }} $value {{ "}}" }}). Check DIS for 408s or stalls and tesla-oracle for pods stuck after a rebalance."
 {{- end }}
-{{- if .Values.disWallet.enabled }}
+{{- if .Values.disCertAlerts.enabled }}
     - name: tesla-oracle-service
       rules:
         - alert: DISClientCertExpiringSoon

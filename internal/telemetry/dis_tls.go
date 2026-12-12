@@ -50,7 +50,7 @@ func NewDISTLSConfig(ctx context.Context, logger *zerolog.Logger, s *config.Sett
 		}
 		cfg.Certificates = []tls.Certificate{cert}
 		notAfter := cert.Leaf.NotAfter
-		logger.Debug().Str("subject", cert.Leaf.Subject.String()).Msg("Using static DIS client certificate.")
+		logger.Info().Str("mode", "static").Str("subject", cert.Leaf.Subject.String()).Time("notAfter", notAfter).Msg("DIS client certificate mode.")
 		return cfg, func() time.Time { return notAfter }, nil
 	}
 
@@ -91,6 +91,7 @@ func NewDISTLSConfig(ctx context.Context, logger *zerolog.Logger, s *config.Sett
 	if err != nil {
 		return nil, nil, fmt.Errorf("issuing DIS client certificate: %w", err)
 	}
+	logger.Info().Str("mode", "wallet").Str("connectionAddress", common.HexToAddress(s.TeslaConnectionAddr).Hex()).Time("notAfter", r.NotAfter()).Msg("DIS client certificate mode.")
 	go r.Run(ctx)
 	cfg.GetClientCertificate = r.GetClientCertificate
 	return cfg, r.NotAfter, nil

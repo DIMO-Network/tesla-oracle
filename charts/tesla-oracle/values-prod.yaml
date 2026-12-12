@@ -4,7 +4,9 @@ image:
   pullPolicy: IfNotPresent
   tag: 0.7.2
 disWallet:
-  enabled: true
+  enabled: false
+disCertAlerts:
+  enabled: false
 env:
   LOG_LEVEL: info
   ENVIRONMENT: prod

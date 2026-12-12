@@ -6,7 +6,7 @@ require (
 	github.com/DIMO-Network/devices-api v1.42.0
 	github.com/DIMO-Network/go-transactions v0.5.0
 	github.com/DIMO-Network/go-zerodev v0.5.0
-	github.com/DIMO-Network/oracle-certs v0.0.0-20261212175247-d14754049f3f
+	github.com/DIMO-Network/oracle-certs v0.0.0-20261212181915-81be4b97dbae
 	github.com/DIMO-Network/shared v1.1.9
 	github.com/IBM/sarama v1.61.1
 	github.com/aarondl/null/v8 v8.1.3

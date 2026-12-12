@@ -36,8 +36,8 @@ github.com/DIMO-Network/go-transactions v0.5.0 h1:2EnGnUonauTXvsGY0tgG7KdE6vzhqi
 github.com/DIMO-Network/go-transactions v0.5.0/go.mod h1:df2BvsJvZ+qpUf1rdabxkK+zu6NhVJtKEXyhlaY/Lw4=
 github.com/DIMO-Network/go-zerodev v0.5.0 h1:URDvSJ8e9atvVkPJY735/N0/xGV19TmhvxKmxBQT+0o=
 github.com/DIMO-Network/go-zerodev v0.5.0/go.mod h1:tHy71nqd4Z1QRPgHu7KQlm3/SCuU5sZZ6qGMADOobjI=
-github.com/DIMO-Network/oracle-certs v0.0.0-20261212175247-d14754049f3f h1:7SNgtCDzx5vBScawhd3ICjFTbOAdDj58PzfK02I6dVc=
-github.com/DIMO-Network/oracle-certs v0.0.0-20261212175247-d14754049f3f/go.mod h1:JO6b3FrHnLZ2XwG4SZktwXnqit2uEwnOH0BHhlSzu4Y=
+github.com/DIMO-Network/oracle-certs v0.0.0-20261212181915-81be4b97dbae h1:u6q8TFpf/KYW6rbuSBFEWjOM2rruXZM0liw6r65onMQ=
+github.com/DIMO-Network/oracle-certs v0.0.0-20261212181915-81be4b97dbae/go.mod h1:JO6b3FrHnLZ2XwG4SZktwXnqit2uEwnOH0BHhlSzu4Y=
 github.com/DIMO-Network/shared v1.1.9 h1:vwTPHZ3m1PjyKQpOA/zxB/IkySqhl0SpSxILwwxDRvo=
 github.com/DIMO-Network/shared v1.1.9/go.mod h1:dVum9AzLJejZyKrQqknoKkRVZV2Zm4fCOLkBjy1w/pA=
 github.com/DIMO-Network/synthetic-wallet-instance v0.0.0-20260403133324-8f0e4084aa74 h1:XAwkPvoUWg5lsLK6OE+mZMCKSSQQzl6JQYMjsYHDfsI=
