@@ -142,3 +142,27 @@ podDisruptionBudget:
 kafka:
   clusterName: kafka-prod-dimo-kafka
   topics: []
+
+# Public entry on the shared Gateway (templates/httproute.yaml); the Ingress stays until the switch.
+route:
+  enabled: true
+  hostnames:
+  - tesla-oracle.dimo.zone
+  paths:
+  - path: /
+    type: PathPrefix
+  cors:
+    allowOrigins:
+    - https://tesla-oracle.dimo.zone
+    - https://app.dimo.zone
+    - https://localtesla.dimo.org:4443
+    allowCredentials: true
+
+# Second public entry (publicKeyRoute) on the shared Gateway (templates/httproute-public-key.yaml); the Ingress stays until the switch.
+publicKeyRoute:
+  enabled: true
+  hostnames:
+  - auth.drivedimo.com
+  paths:
+  - path: /.well-known/appspecific/com.tesla.3p.public-key.pem
+    type: Exact
