@@ -64,6 +64,8 @@ type Settings struct {
 	TeslaTelemetryCACertificate string  `yaml:"TESLA_TELEMETRY_CA_CERTIFICATE"`
 	TeslaRequiredScopes         string  `yaml:"TESLA_REQUIRED_SCOPES"`
 	TeslaVirtualKeyURL          url.URL `yaml:"TESLA_VIRTUAL_KEY_URL"`
+	// TeslaPublicKeyPEM is the Fleet API partner public key served at the virtual-key domain (public, not a secret).
+	TeslaPublicKeyPEM string `yaml:"TESLA_PUBLIC_KEY_PEM"`
 
 	SyntheticWalletGRPCAddr string `yaml:"SYNTHETIC_WALLET_GRPC_ADDR"`
 

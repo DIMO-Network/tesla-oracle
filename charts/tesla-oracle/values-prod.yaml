@@ -34,6 +34,12 @@ env:
   TESLA_FLEET_URL: http://tesla-command-api-prod.prod.svc.cluster.local:8080
   TESLA_TELEMETRY_HOST_NAME: ingest-tesla.drivedimo.com
   TESLA_VIRTUAL_KEY_URL: https://www.tesla.com/_ak/auth.drivedimo.com
+  # Public key Tesla fetches from the virtual-key host (served by the public-key Ingress). Public, not a secret.
+  TESLA_PUBLIC_KEY_PEM: |-
+    -----BEGIN PUBLIC KEY-----
+    MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqsl7rbW1f2UvW5CJijRZA1LsdO5I
+    ZfqAIe072mBUgYLpxEokJhWs0IkbIzNcAhLxFORxT7OYU+q/5y5QSBf0Hw==
+    -----END PUBLIC KEY-----
   TOKEN_EXCHANGE_JWK_KEY_SET_URL: http://dex-roles-rights-prod.prod.svc.cluster.local:5556/keys
   REGISTRY_ADDRESS: '0xFA8beC73cebB9D88FF88a2f75E7D7312f2Fd39EC'
   VEHICLE_NFT_ADDRESS: '0xbA5738a18d83D41847dfFbDC6101d37C69c9B0cF'
@@ -97,6 +103,10 @@ env:
   RETRY_BACKOFF_SECONDS: 5
   DIS_RETRY_LIMIT: 3
   MAPPING_REFRESH_INTERVAL: 10m
+# Serves the Tesla public key on the virtual-key host and owns its DNS record (see templates/ingress-public-key.yaml).
+publicKeyIngress:
+  enabled: true
+  host: auth.drivedimo.com
 ingress:
   enabled: true
   className: nginx

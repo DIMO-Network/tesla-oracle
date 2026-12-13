@@ -76,6 +76,8 @@ func App(
 
 	// application routes
 	app.Get("/health", healthCheck)
+	// Public: Tesla fetches the partner public key here during virtual-key pairing (no auth).
+	app.Get(TeslaPublicKeyPath, publicKeyHandler(settings.TeslaPublicKeyPEM))
 
 	// Initialize controllers with services
 	teslaCtrl := controllers.NewTeslaController(settings, logger, teslaService, riverClient, commandRepo)
