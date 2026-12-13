@@ -2,7 +2,7 @@ replicaCount: 1
 image:
   repository: dimozone/tesla-oracle
   pullPolicy: IfNotPresent
-  tag: 0.7.4
+  tag: 0.7.5
 disWallet:
   enabled: true
 disCertAlerts:
@@ -34,7 +34,6 @@ env:
   TESLA_FLEET_URL: http://tesla-command-api-prod.prod.svc.cluster.local:8080
   TESLA_TELEMETRY_HOST_NAME: ingest-tesla.drivedimo.com
   TESLA_VIRTUAL_KEY_URL: https://www.tesla.com/_ak/auth.drivedimo.com
-  # Public key Tesla fetches from the virtual-key host (served by the public-key Ingress). Public, not a secret.
   TESLA_PUBLIC_KEY_PEM: |-
     -----BEGIN PUBLIC KEY-----
     MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqsl7rbW1f2UvW5CJijRZA1LsdO5I
@@ -123,27 +122,23 @@ podDisruptionBudget:
 kafka:
   clusterName: kafka-prod-dimo-kafka
   topics: []
-
-# Public entry on the shared Gateway (templates/httproute.yaml).
 route:
   enabled: true
   hostnames:
-  - tesla-oracle.dimo.zone
+    - tesla-oracle.dimo.zone
   paths:
-  - path: /
-    type: PathPrefix
+    - path: /
+      type: PathPrefix
   cors:
     allowOrigins:
-    - https://tesla-oracle.dimo.zone
-    - https://app.dimo.zone
-    - https://localtesla.dimo.org:4443
+      - https://tesla-oracle.dimo.zone
+      - https://app.dimo.zone
+      - https://localtesla.dimo.org:4443
     allowCredentials: true
-
-# Second public entry (publicKeyRoute) on the shared Gateway (templates/httproute-public-key.yaml).
 publicKeyRoute:
   enabled: true
   hostnames:
-  - auth.drivedimo.com
+    - auth.drivedimo.com
   paths:
-  - path: /.well-known/appspecific/com.tesla.3p.public-key.pem
-    type: Exact
+    - path: /.well-known/appspecific/com.tesla.3p.public-key.pem
+      type: Exact
