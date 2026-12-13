@@ -2,7 +2,7 @@ replicaCount: 1
 image:
   repository: dimozone/tesla-oracle
   pullPolicy: IfNotPresent
-  tag: 08eb23b
+  tag: 75e25da
 imagePullSecrets: []
 nameOverride: ''
 fullnameOverride: ''
