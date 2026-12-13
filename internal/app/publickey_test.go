@@ -46,15 +46,23 @@ func TestChartPublicKeysAreDistinctP256(t *testing.T) {
 		raw, err := os.ReadFile("../../charts/tesla-oracle/" + f)
 		require.NoError(t, err)
 		var v struct {
-			Env              map[string]string `yaml:"env"`
-			PublicKeyIngress struct {
-				Enabled bool   `yaml:"enabled"`
-				Host    string `yaml:"host"`
-			} `yaml:"publicKeyIngress"`
+			Env            map[string]string `yaml:"env"`
+			PublicKeyRoute struct {
+				Enabled   bool     `yaml:"enabled"`
+				Hostnames []string `yaml:"hostnames"`
+				Paths     []struct {
+					Path string `yaml:"path"`
+					Type string `yaml:"type"`
+				} `yaml:"paths"`
+			} `yaml:"publicKeyRoute"`
 		}
 		require.NoError(t, yaml.Unmarshal(raw, &v), f)
-		require.True(t, v.PublicKeyIngress.Enabled, f)
-		require.Contains(t, v.Env["TESLA_VIRTUAL_KEY_URL"], "/_ak/"+v.PublicKeyIngress.Host, f) // pairing link names the served host
+		require.True(t, v.PublicKeyRoute.Enabled, f)
+		require.Len(t, v.PublicKeyRoute.Hostnames, 1, f)
+		require.Contains(t, v.Env["TESLA_VIRTUAL_KEY_URL"], "/_ak/"+v.PublicKeyRoute.Hostnames[0], f) // pairing link names the served host
+		require.Len(t, v.PublicKeyRoute.Paths, 1, f)                                                  // the route serves exactly the handler's path
+		require.Equal(t, TeslaPublicKeyPath, v.PublicKeyRoute.Paths[0].Path, f)
+		require.Equal(t, "Exact", v.PublicKeyRoute.Paths[0].Type, f)
 
 		block, _ := pem.Decode([]byte(v.Env["TESLA_PUBLIC_KEY_PEM"]))
 		require.NotNil(t, block, f)
