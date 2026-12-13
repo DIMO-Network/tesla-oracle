@@ -196,7 +196,7 @@ Frontend:
 
 If you don't want to run a local backend, you can point this to the production oracle by changing the `api-service.ts` file under
 `getBaseUrl()` to `return "https://tesla-oracle.dimo.zone"`. For this to work, the backend must have localtesla.dimo.org:4443 as an 
-allowed origin for CORS in go fiber and/or in helm charts `nginx.ingress.kubernetes.io/cors-allow-origin: ... https://localtesla.dimo.org:4443`.
+allowed origin for CORS in go fiber and/or in the chart's `route.cors.allowOrigins` (values-prod.yaml), e.g. `https://localtesla.dimo.org:4443`.
 
 Dev background:
 Uses lit framework: https://lit.dev/playground/ thin layer on top of native web components. 
