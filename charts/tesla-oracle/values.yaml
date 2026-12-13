@@ -2,7 +2,7 @@ replicaCount: 1
 image:
   repository: dimozone/tesla-oracle
   pullPolicy: IfNotPresent
-  tag: eaa1505
+  tag: 29bf11d
 imagePullSecrets: []
 nameOverride: ''
 fullnameOverride: ''
@@ -223,27 +223,23 @@ serviceMonitor:
   path: /metrics
   port: mon-http
   interval: 30s
-
-# Public entry on the shared Gateway (templates/httproute.yaml); the Ingress stays until the switch.
 route:
   enabled: true
   hostnames:
-  - tesla-oracle.dev.dimo.zone
+    - tesla-oracle.dev.dimo.zone
   paths:
-  - path: /
-    type: PathPrefix
+    - path: /
+      type: PathPrefix
   cors:
     allowOrigins:
-    - https://tesla-oracle.dev.dimo.zone
-    - https://app.dev.dimo.zone
-    - https://localtesla.dimo.org:4443
+      - https://tesla-oracle.dev.dimo.zone
+      - https://app.dev.dimo.zone
+      - https://localtesla.dimo.org:4443
     allowCredentials: true
-
-# Second public entry (publicKeyRoute) on the shared Gateway (templates/httproute-public-key.yaml); the Ingress stays until the switch.
 publicKeyRoute:
   enabled: true
   hostnames:
-  - auth.dev.drivedimo.com
+    - auth.dev.drivedimo.com
   paths:
-  - path: /.well-known/appspecific/com.tesla.3p.public-key.pem
-    type: Exact
+    - path: /.well-known/appspecific/com.tesla.3p.public-key.pem
+      type: Exact
