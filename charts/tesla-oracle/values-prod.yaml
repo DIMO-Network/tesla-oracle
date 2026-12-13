@@ -6,7 +6,15 @@ image:
 disWallet:
   enabled: true
 disCertAlerts:
-  enabled: false
+  enabled: true
+# The monitoring server starts only after InitializeServices, which issues the DIS cert in wallet
+# mode (IssueTimeout 2m). Without this, liveness (about 30s) kills the pod during a slow issuance.
+startupProbe:
+  httpGet:
+    path: /
+    port: mon-http
+  periodSeconds: 10
+  failureThreshold: 18
 env:
   LOG_LEVEL: info
   ENVIRONMENT: prod
