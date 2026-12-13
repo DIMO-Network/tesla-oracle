@@ -2,14 +2,11 @@ replicaCount: 1
 image:
   repository: dimozone/tesla-oracle
   pullPolicy: IfNotPresent
-  tag: 0.7.3
+  tag: 0.7.4
 disWallet:
   enabled: true
 disCertAlerts:
   enabled: true
-# The monitoring server starts only after InitializeServices, which issues the DIS cert in wallet
-# mode (IssueTimeout 2m). Without this, liveness (about 30s) kills the pod during a slow issuance.
-# Bumped to restart the pod once the static DIS cert was removed (2026-12-13).
 podAnnotations:
   dimo.zone/static-dis-certs: removed
 startupProbe:
