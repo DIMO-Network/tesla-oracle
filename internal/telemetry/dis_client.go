@@ -5,12 +5,23 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/rs/zerolog"
+)
+
+const (
+	// disMaxIdleConns is how many idle connections a DIS client keeps. It must cover the concurrent
+	// senders: one per claimed tesla_V partition (9) for telemetry, up to 20 tesla_polls workers
+	// for the legacy poller. Go's default of 2 per host closes the rest after every burst.
+	disMaxIdleConns = 32
+	// disIdleConnTimeout outlasts the batcher window, so connections survive between flushes,
+	// and stays below the load balancer idle timeout, so the client closes a connection first.
+	disIdleConnTimeout = 90 * time.Second
 )
 
 type Sender interface {
@@ -38,7 +49,10 @@ func NewDISClient(tlsConfig *tls.Config, host string, retryBackoffSeconds int, r
 	return &DISClient{
 		client: &http.Client{
 			Transport: &http.Transport{
-				TLSClientConfig: tlsConfig.Clone(),
+				TLSClientConfig:     tlsConfig.Clone(),
+				MaxIdleConns:        disMaxIdleConns,
+				MaxIdleConnsPerHost: disMaxIdleConns,
+				IdleConnTimeout:     disIdleConnTimeout,
 			},
 			Timeout: 30 * time.Second,
 		},
@@ -73,6 +87,9 @@ func (d *DISClient) Send(ctx context.Context, data []byte) error {
 			d.logger.Err(err).Int("retryAttempt", i).Msgf("failed to send http request to DIS. retrying in %d seconds", d.retryBackoffSeconds)
 			continue
 		}
+		// Read to EOF before closing, or the transport discards the connection. DIS gzip-wraps every
+		// response (even an empty 200), so there is always a body.
+		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 
 		if resp.StatusCode == http.StatusOK {
