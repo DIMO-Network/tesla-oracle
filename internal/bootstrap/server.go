@@ -47,11 +47,15 @@ func NewServerManager(settings *config.Settings, logger *zerolog.Logger, service
 
 // Initialize sets up all servers
 func (sm *ServerManager) Initialize() error {
-	tokenExchangeConn, err := grpc.NewClient(sm.settings.TokenExchangeGRPCAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		return fmt.Errorf("failed to create token-exchange gRPC client: %w", err)
+	var checker signercheck.Checker
+	if addr := sm.settings.TokenExchangeGRPCAddr; addr != "" {
+		tokenExchangeConn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			return fmt.Errorf("failed to create token-exchange gRPC client: %w", err)
+		}
+		checker = signercheck.NewGRPCChecker(txgrpc.NewTokenExchangeServiceClient(tokenExchangeConn))
 	}
-	signerCheck, err := app.SignerCheck(sm.settings, signercheck.NewGRPCChecker(txgrpc.NewTokenExchangeServiceClient(tokenExchangeConn)), sm.logger)
+	signerCheck, err := app.SignerCheck(sm.settings, checker, sm.logger)
 	if err != nil {
 		return err
 	}

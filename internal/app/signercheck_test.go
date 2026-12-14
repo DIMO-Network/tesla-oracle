@@ -78,4 +78,9 @@ func TestSignerCheckOnTelemetryRoutes(t *testing.T) {
 	logger := zerolog.Nop()
 	_, err := SignerCheck(&config.Settings{SignerCheckMode: "strict"}, &fakeChecker{}, &logger)
 	require.ErrorContains(t, err, "SIGNER_CHECK_MODE")
+
+	_, err = SignerCheck(&config.Settings{SignerCheckMode: "log"}, nil, &logger)
+	require.ErrorContains(t, err, "TOKEN_EXCHANGE_GRPC_ADDR", "log and enforce need token-exchange-api")
+	_, err = SignerCheck(&config.Settings{SignerCheckMode: "off"}, nil, &logger)
+	require.NoError(t, err)
 }
