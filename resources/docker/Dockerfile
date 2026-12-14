@@ -1,4 +1,4 @@
-FROM golang:1.26 AS build
+FROM golang:1.27 AS build
 
 WORKDIR /go/src/github.com/DIMO-Network/tesla-oracle/
 COPY . /go/src/github.com/DIMO-Network/tesla-oracle/
