@@ -1,7 +1,5 @@
 FROM golang:1.26 AS build
 
-RUN useradd -u 10001 dimo
-
 WORKDIR /go/src/github.com/DIMO-Network/tesla-oracle/
 COPY . /go/src/github.com/DIMO-Network/tesla-oracle/
 
@@ -18,19 +16,17 @@ RUN go mod vendor
 RUN make install
 RUN cd web && npm install && npm run build
 
-FROM gcr.io/distroless/static-debian12 AS package
+FROM gcr.io/distroless/static-debian13:nonroot AS package
 
 LABEL maintainer="DIMO <hello@dimo.zone>"
 
 WORKDIR /
 
-COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
-COPY --from=build /etc/passwd /etc/passwd
 COPY --from=build /go/src/github.com/DIMO-Network/tesla-oracle/target/bin/tesla-oracle .
 COPY --from=build /go/src/github.com/DIMO-Network/tesla-oracle/migrations /migrations
 COPY --from=build /go/src/github.com/DIMO-Network/tesla-oracle/web/dist /dist
 
-USER dimo
+USER nonroot:nonroot
 
 EXPOSE 8080
 EXPOSE 8888
