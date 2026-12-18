@@ -46,10 +46,20 @@ func (cm *ConsumerManager) StartConsumers(ctx context.Context, group *errgroup.G
 	return nil
 }
 
-// startContractEventConsumer starts the contract event consumer
-func (cm *ConsumerManager) startContractEventConsumer(ctx context.Context, group *errgroup.Group) error {
+// newConsumerConfig returns the sarama config shared by the consumer groups. Topics come only from
+// KafkaTopic resources: a consumer must never auto-create its topic. sarama's default
+// (Metadata.AllowAutoTopicCreation = true) recreated topic.contract.event with the broker's default partition
+// count on 2026-12-18, while the dev cluster was being rebuilt.
+func newConsumerConfig() *sarama.Config {
 	config := sarama.NewConfig()
 	config.Version = sarama.V3_6_0_0
+	config.Metadata.AllowAutoTopicCreation = false
+	return config
+}
+
+// startContractEventConsumer starts the contract event consumer
+func (cm *ConsumerManager) startContractEventConsumer(ctx context.Context, group *errgroup.Group) error {
+	config := newConsumerConfig()
 
 	cGroup, err := sarama.NewConsumerGroup([]string{cm.settings.KafkaBrokers}, cm.settings.TopicContractEvent, config)
 	if err != nil {
@@ -67,8 +77,7 @@ func (cm *ConsumerManager) startContractEventConsumer(ctx context.Context, group
 }
 
 func (cm *ConsumerManager) startTelemetryConsumer(ctx context.Context, group *errgroup.Group) error {
-	config := sarama.NewConfig()
-	config.Version = sarama.V3_6_0_0
+	config := newConsumerConfig()
 
 	brokers := strings.Split(cm.settings.KafkaBrokers, ",")
 	cGroup, err := sarama.NewConsumerGroup(brokers, cm.services.TelemetryRuntime.Group, config)

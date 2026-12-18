@@ -74,3 +74,10 @@ func TestConsumeLoopStopsDuringBackoffWhenContextDone(t *testing.T) {
 		t.Fatal("consumeLoop did not return after the context was cancelled")
 	}
 }
+
+func TestNewConsumerConfigNeverAutoCreatesTopics(t *testing.T) {
+	config := newConsumerConfig()
+	require.False(t, config.Metadata.AllowAutoTopicCreation)
+	require.Equal(t, sarama.V3_6_0_0, config.Version)
+	require.NoError(t, config.Validate())
+}
