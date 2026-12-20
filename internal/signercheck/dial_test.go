@@ -145,7 +145,7 @@ func TestTransportIsHTTP1Only(t *testing.T) {
 	// TLS config, which a clone inherits. Keep newTransport's TLS config and only trust the
 	// test server's certificate, so the ALPN offer under test is the real one.
 	if resp, err := http.Get(srv.URL); err == nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 	tr := newRPCTransport()
 	pool := x509.NewCertPool()
@@ -155,7 +155,7 @@ func TestTransportIsHTTP1Only(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.ProtoMajor != 1 {
 		t.Fatalf("protocol %s, want HTTP/1.1", resp.Proto)
 	}
