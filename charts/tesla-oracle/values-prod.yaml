@@ -2,7 +2,7 @@ replicaCount: 1
 image:
   repository: dimozone/tesla-oracle
   pullPolicy: IfNotPresent
-  tag: 0.7.9
+  tag: 0.7.10
 disWallet:
   enabled: true
 disCertAlerts:
