@@ -42,8 +42,6 @@ github.com/DIMO-Network/shared v1.1.9 h1:vwTPHZ3m1PjyKQpOA/zxB/IkySqhl0SpSxILwwx
 github.com/DIMO-Network/shared v1.1.9/go.mod h1:dVum9AzLJejZyKrQqknoKkRVZV2Zm4fCOLkBjy1w/pA=
 github.com/DIMO-Network/synthetic-wallet-instance v0.0.0-20260403133324-8f0e4084aa74 h1:XAwkPvoUWg5lsLK6OE+mZMCKSSQQzl6JQYMjsYHDfsI=
 github.com/DIMO-Network/synthetic-wallet-instance v0.0.0-20260403133324-8f0e4084aa74/go.mod h1:VLEDT8Pnx2GGfBlO/0zpBbvQQRFVFEwNLrWl+0RUfTY=
-github.com/DIMO-Network/token-exchange-api v0.4.4-0.20261214204237-081f0dbee152 h1:Te2F4D3/JSfBg8plJdyXBxE3rdCfdFYhO/qH3wSZYlM=
-github.com/DIMO-Network/token-exchange-api v0.4.4-0.20261214204237-081f0dbee152/go.mod h1:6K8hO4AfeRRAsJ1FXAhJhgl2Ss2f552XYlel3KDWH4U=
 github.com/DIMO-Network/yaml v0.1.0 h1:KQ3oKHUZETchR6Pxbmmol3e4ewrPv/q8cEwqxfwyZbU=
 github.com/DIMO-Network/yaml v0.1.0/go.mod h1:KkiehcbkVzH8Pf8f9dja8B2aW81gYYZSqfwzSj9yN68=
 github.com/DataDog/zstd v1.5.7 h1:ybO8RBeh29qrxIhCA9E8gKY6xfONU9T6G6aP9DTKfLE=
