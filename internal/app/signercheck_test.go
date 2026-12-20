@@ -7,8 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/DIMO-Network/tesla-oracle/internal/config"
-	"github.com/DIMO-Network/token-exchange-api/pkg/signercheck"
+	"github.com/DIMO-Network/tesla-oracle/internal/signercheck"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/gofiber/fiber/v2"
 	"github.com/golang-jwt/jwt/v5"
@@ -31,10 +30,10 @@ func (f *fakeChecker) Check(context.Context, common.Address, common.Address) (si
 	return f.result, nil
 }
 
-func serveTelemetry(t *testing.T, mode string, checker *fakeChecker, claims jwt.MapClaims) (int, ErrorRes) {
+func serveTelemetry(t *testing.T, checker *fakeChecker, claims jwt.MapClaims) (int, ErrorRes) {
 	t.Helper()
 	logger := zerolog.Nop()
-	handler, err := SignerCheck(&config.Settings{SignerCheckMode: mode}, checker, &logger)
+	handler, err := SignerCheck(checker, &logger)
 	require.NoError(t, err)
 
 	app := fiber.New(fiber.Config{ErrorHandler: func(c *fiber.Ctx, err error) error { return ErrorHandler(c, err, &logger) }})
@@ -60,27 +59,19 @@ func serveTelemetry(t *testing.T, mode string, checker *fakeChecker, claims jwt.
 func TestSignerCheckOnTelemetryRoutes(t *testing.T) {
 	memberToken := jwt.MapClaims{"ethereum_address": mobileLicense.Hex(), "signer_address": memberSigner.Hex()}
 
-	status, body := serveTelemetry(t, "enforce", &fakeChecker{result: signercheck.Denied}, memberToken)
+	status, body := serveTelemetry(t, &fakeChecker{result: signercheck.Denied}, memberToken)
 	require.Equal(t, fiber.StatusForbidden, status)
 	require.Equal(t, signercheck.MessageDenied, body.Message)
 
-	status, _ = serveTelemetry(t, "", &fakeChecker{result: signercheck.Allowed}, memberToken)
-	require.Equal(t, fiber.StatusOK, status, "empty mode means enforce, and an enabled signer passes")
-
-	status, _ = serveTelemetry(t, "log", &fakeChecker{result: signercheck.Denied}, memberToken)
-	require.Equal(t, fiber.StatusOK, status, "log mode never refuses")
+	status, _ = serveTelemetry(t, &fakeChecker{result: signercheck.Allowed}, memberToken)
+	require.Equal(t, fiber.StatusOK, status, "an enabled signer passes")
 
 	ownerApp := &fakeChecker{result: signercheck.Denied}
-	status, _ = serveTelemetry(t, "enforce", ownerApp, jwt.MapClaims{"ethereum_address": mobileLicense.Hex()})
+	status, _ = serveTelemetry(t, ownerApp, jwt.MapClaims{"ethereum_address": mobileLicense.Hex()})
 	require.Equal(t, fiber.StatusOK, status, "the mobile backend's own claimless tokens pass")
 	require.Zero(t, ownerApp.calls)
 
 	logger := zerolog.Nop()
-	_, err := SignerCheck(&config.Settings{SignerCheckMode: "strict"}, &fakeChecker{}, &logger)
-	require.ErrorContains(t, err, "SIGNER_CHECK_MODE")
-
-	_, err = SignerCheck(&config.Settings{SignerCheckMode: "log"}, nil, &logger)
-	require.ErrorContains(t, err, "TOKEN_EXCHANGE_GRPC_ADDR", "log and enforce need token-exchange-api")
-	_, err = SignerCheck(&config.Settings{SignerCheckMode: "off"}, nil, &logger)
-	require.NoError(t, err)
+	_, err := SignerCheck(nil, &logger)
+	require.Error(t, err, "the check is always on, so it needs a checker")
 }

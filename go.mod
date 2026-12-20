@@ -10,7 +10,6 @@ require (
 	github.com/DIMO-Network/oracle-certs v0.1.0
 	github.com/DIMO-Network/shared v1.1.9
 	github.com/DIMO-Network/synthetic-wallet-instance v0.0.0-20260403133324-8f0e4084aa74
-	github.com/DIMO-Network/token-exchange-api v0.4.4-0.20261214204237-081f0dbee152
 	github.com/IBM/sarama v1.61.1
 	github.com/aarondl/null/v8 v8.1.3
 	github.com/aarondl/sqlboiler/v4 v4.19.7
@@ -159,6 +158,7 @@ require (
 	github.com/jcmturner/rpc/v2 v2.0.3 // indirect
 	github.com/kcalvinalvin/anet v0.0.0-20251112173137-d8ddc1f6dbee // indirect
 	github.com/klauspost/compress v1.20.3 // indirect
+	github.com/kylelemons/godebug v1.1.0 // indirect
 	github.com/lufia/plan9stats v0.0.0-20260802145828-341c2f0c90b5 // indirect
 	github.com/magiconair/properties v1.18.12 // indirect
 	github.com/manifoldco/promptui v0.9.0 // indirect

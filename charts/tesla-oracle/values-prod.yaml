@@ -18,8 +18,6 @@ startupProbe:
 env:
   LOG_LEVEL: info
   ENVIRONMENT: prod
-  TOKEN_EXCHANGE_GRPC_ADDR: token-exchange-api-prod:8086
-  SIGNER_CHECK_MODE: enforce
   CHAIN_ID: 137
   USE_LOCAL_TLS: false
   KAFKA_BROKERS: kafka-prod-dimo-kafka-kafka-bootstrap:9092

@@ -10,9 +10,8 @@ import (
 	"github.com/DIMO-Network/tesla-oracle/internal/config"
 	"github.com/DIMO-Network/tesla-oracle/internal/middleware"
 	"github.com/DIMO-Network/tesla-oracle/internal/rpc"
+	"github.com/DIMO-Network/tesla-oracle/internal/signercheck"
 	grpc_oracle "github.com/DIMO-Network/tesla-oracle/pkg/grpc"
-	txgrpc "github.com/DIMO-Network/token-exchange-api/pkg/grpc"
-	"github.com/DIMO-Network/token-exchange-api/pkg/signercheck"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/adaptor"
 	grpc_middleware "github.com/grpc-ecosystem/go-grpc-middleware"
@@ -23,7 +22,6 @@ import (
 	"github.com/rs/zerolog"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 // ServerManager manages all application servers
@@ -47,15 +45,12 @@ func NewServerManager(settings *config.Settings, logger *zerolog.Logger, service
 
 // Initialize sets up all servers
 func (sm *ServerManager) Initialize() error {
-	var checker signercheck.Checker
-	if addr := sm.settings.TokenExchangeGRPCAddr; addr != "" {
-		tokenExchangeConn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-		if err != nil {
-			return fmt.Errorf("failed to create token-exchange gRPC client: %w", err)
-		}
-		checker = signercheck.NewGRPCChecker(txgrpc.NewTokenExchangeServiceClient(tokenExchangeConn))
+	// The disabled-signer check runs in-process and asks only the chain.
+	checker, err := signercheck.NewChecker(context.Background(), sm.settings.RPCURL.String())
+	if err != nil {
+		return fmt.Errorf("failed to create signer checker: %w", err)
 	}
-	signerCheck, err := app.SignerCheck(sm.settings, checker, sm.logger)
+	signerCheck, err := app.SignerCheck(checker, sm.logger)
 	if err != nil {
 		return err
 	}

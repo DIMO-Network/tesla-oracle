@@ -30,6 +30,7 @@ import (
 	"github.com/DIMO-Network/tesla-oracle/internal/core"
 	"github.com/DIMO-Network/tesla-oracle/internal/repository"
 	"github.com/DIMO-Network/tesla-oracle/internal/service"
+	"github.com/DIMO-Network/tesla-oracle/internal/signercheck"
 	work "github.com/DIMO-Network/tesla-oracle/internal/workers"
 	"github.com/IBM/sarama"
 	"github.com/ethereum/go-ethereum/common"
@@ -90,7 +91,6 @@ func newHarness(t *testing.T) *harness {
 	settings.Environment = "test" // not dev/prod: bootstrap picks the ROT13 test cipher
 	settings.JwtKeySetURL = h.jwt.server.URL
 	settings.TokenExchangeJWTKeySetURL = h.jwt.server.URL
-	settings.SignerCheckMode = "off" // no token-exchange-api here; the signer check has its own tests
 	settings.ChainID = 137
 	settings.RPCURL = mustURL(t, h.chain.server.URL)
 	settings.BundlerURL = mustURL(t, h.chain.server.URL)
@@ -147,7 +147,7 @@ func newHarness(t *testing.T) *harness {
 		_ = services.RiverClient.Stop(stopCtx)
 	})
 
-	signerCheck, err := app.SignerCheck(&h.settings, nil, &logger)
+	signerCheck, err := app.SignerCheck(allowAllSigners{}, &logger)
 	require.NoError(t, err)
 	h.app = app.App(&h.settings, &logger, services.TeslaService, services.VehicleOnboardService, services.RiverClient, services.Repositories.Command, signerCheck)
 	return h
@@ -885,3 +885,10 @@ func (c *fakeClaim) Partition() int32                         { return 0 }
 func (c *fakeClaim) InitialOffset() int64                     { return 0 }
 func (c *fakeClaim) HighWaterMarkOffset() int64               { return 1 }
 func (c *fakeClaim) Messages() <-chan *sarama.ConsumerMessage { return c.ch }
+
+// allowAllSigners stands in for the chain signer check, which has its own tests.
+type allowAllSigners struct{}
+
+func (allowAllSigners) Check(context.Context, common.Address, common.Address) (signercheck.Result, error) {
+	return signercheck.Allowed, nil
+}
