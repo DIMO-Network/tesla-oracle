@@ -8,6 +8,7 @@ require (
 	github.com/DIMO-Network/go-transactions v0.5.0
 	github.com/DIMO-Network/go-zerodev v0.5.0
 	github.com/DIMO-Network/oracle-certs v0.1.0
+	github.com/DIMO-Network/server-garage v0.7.0
 	github.com/DIMO-Network/shared v1.1.9
 	github.com/DIMO-Network/synthetic-wallet-instance v0.0.0-20260403133324-8f0e4084aa74
 	github.com/IBM/sarama v1.61.1
@@ -68,6 +69,7 @@ require (
 	github.com/ProjectZKM/Ziren/crates/go-runtime/zkvm_runtime v0.0.0-20261030042009-d3224e4b0835 // indirect
 	github.com/aarondl/inflect v0.0.2 // indirect
 	github.com/aarondl/randomize v0.0.2 // indirect
+	github.com/andybalholm/brotli v1.2.6 // indirect
 	github.com/avast/retry-go/v4 v4.7.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.47.5 // indirect
 	github.com/aws/aws-sdk-go-v2/credentials v1.20.12 // indirect

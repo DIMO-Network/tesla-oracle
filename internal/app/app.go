@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 
+	"github.com/DIMO-Network/server-garage/pkg/fibercommon"
 	"github.com/DIMO-Network/shared/pkg/middleware/metrics"
 	"github.com/DIMO-Network/tesla-oracle/internal/config"
 	"github.com/DIMO-Network/tesla-oracle/internal/controllers"
@@ -23,6 +24,9 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// bodyLimit caps the request body, both as received and after decompression.
+const bodyLimit = 5 * 1024 * 1024
+
 func App(
 	settings *config.Settings,
 	logger *zerolog.Logger,
@@ -38,8 +42,10 @@ func App(
 		},
 		DisableStartupMessage: true,
 		ReadBufferSize:        16000,
-		BodyLimit:             5 * 1024 * 1024,
+		BodyLimit:             bodyLimit,
 	})
+	// First middleware: bound request body decompression before anything reads the body.
+	app.Use(fibercommon.DecompressionLimit(bodyLimit))
 	app.Use(metrics.HTTPMetricsMiddleware)
 
 	app.Use(fiberrecover.New(fiberrecover.Config{
