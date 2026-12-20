@@ -6,6 +6,7 @@ import (
 	"net"
 	"strconv"
 
+	"github.com/DIMO-Network/server-garage/pkg/fibercommon"
 	"github.com/DIMO-Network/tesla-oracle/internal/app"
 	"github.com/DIMO-Network/tesla-oracle/internal/config"
 	"github.com/DIMO-Network/tesla-oracle/internal/middleware"
@@ -103,6 +104,7 @@ func (sm *ServerManager) StartAll(ctx context.Context, group *errgroup.Group) {
 // createMonitoringServer creates the monitoring/metrics server
 func (sm *ServerManager) createMonitoringServer() *fiber.App {
 	monApp := fiber.New(fiber.Config{DisableStartupMessage: true})
+	monApp.Use(fibercommon.DecompressionLimit(0))
 	monApp.Get("/", func(c *fiber.Ctx) error {
 		return nil
 	})
