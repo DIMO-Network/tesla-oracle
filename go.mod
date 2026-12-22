@@ -6,7 +6,7 @@ require (
 	github.com/DIMO-Network/cloudevent v1.1.0
 	github.com/DIMO-Network/devices-api v1.42.0
 	github.com/DIMO-Network/go-transactions v0.5.0
-	github.com/DIMO-Network/go-zerodev v0.5.0
+	github.com/DIMO-Network/go-zerodev v0.5.1
 	github.com/DIMO-Network/oracle-certs v0.1.0
 	github.com/DIMO-Network/server-garage v0.7.0
 	github.com/DIMO-Network/shared v1.1.9
