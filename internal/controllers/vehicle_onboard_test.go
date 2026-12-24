@@ -402,6 +402,44 @@ func (s *VehicleControllerTestSuite) TestVerifyVins() {
 		assert.NilError(t, err)
 	})
 
+	// The previous owner began to reconnect the car and stopped. Its new owner has to get
+	// a vehicle of their own to sign for, not the previous owner's.
+	s.Run("Drops another owner's vehicle an abandoned reconnect left", func() {
+		for _, tt := range []struct {
+			sent, left, kept int64
+			status           int
+		}{
+			{sent: 0, left: vehicleTokenIDnoSDValidDDDifferentOwner, kept: 0},
+			{sent: 0, left: vehicleTokenIDnoSDValidDDDifferentOwner, kept: 0, status: service.OnboardingStatusMintFailure},
+			// Their mint is under way.
+			{sent: 0, left: vehicleTokenIDnoSDValidDDDifferentOwner, kept: vehicleTokenIDnoSDValidDDDifferentOwner, status: service.OnboardingStatusMintSubmitPending},
+			{sent: vehicleTokenIDwithSDOtherOwner, left: vehicleTokenIDnoSDValidDDDifferentOwner, kept: 0},
+			{sent: 0, left: vehicleTokenIDBurned, kept: 0},
+			{sent: 0, left: vehicleTokenIDnoSDValidDD, kept: vehicleTokenIDnoSDValidDD},
+		} {
+			record := dbVin
+			record.VehicleTokenID = null.Int64From(tt.left)
+			if tt.status != 0 {
+				record.OnboardingStatus = tt.status
+			}
+			require.NoError(t, record.Insert(s.ctx, s.pdb.DBS().Writer, boil.Infer()))
+
+			payloadJSON, err := json.Marshal(VinsVerifyParams{Vins: []service.VinWithTokenID{{Vin: record.Vin, VehicleTokenID: tt.sent}}})
+			require.NoError(t, err)
+			req := test.BuildRequest("POST", "/vehicle/verify", string(payloadJSON))
+			require.NoError(t, test.GenerateJWT(req))
+			response, err := app.Test(req)
+			require.NoError(t, err)
+			require.Equal(t, fiber.StatusOK, response.StatusCode)
+
+			saved, err := dbmodels.FindOnboarding(s.ctx, s.pdb.DBS().Reader, record.Vin)
+			require.NoError(t, err)
+			require.Equal(t, tt.kept, saved.VehicleTokenID.Int64)
+			_, err = saved.Delete(s.ctx, s.pdb.DBS().Writer)
+			require.NoError(t, err)
+		}
+	})
+
 	s.Run("Properly handles case with a valid vehicle token ID and proper DD, no SD", func() {
 		require.NoError(t, dbVin.Insert(s.ctx, s.pdb.DBS().Writer, boil.Infer()))
 

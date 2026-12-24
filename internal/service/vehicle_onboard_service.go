@@ -384,15 +384,49 @@ func (s *vehicleOnboardService) VerifyVins(ctx context.Context, vinsData []VinWi
 				if identityVehicle != nil {
 					statuses = append(statuses, VinStatus{Vin: vehicle.Vin, Status: "Success", Details: "Ready to mint Synthetic Device"})
 				} else {
+					if err := s.dropOthersVehicle(ctx, dbVin, walletAddress); err != nil {
+						return nil, err
+					}
 					statuses = append(statuses, VinStatus{Vin: vehicle.Vin, Status: "Success", Details: "Ready to mint Vehicle and Synthetic Device"})
 				}
 			} else {
+				if err := s.dropOthersVehicle(ctx, dbVin, walletAddress); err != nil {
+					return nil, err
+				}
 				statuses = append(statuses, VinStatus{Vin: vehicle.Vin, Status: "Success", Details: "Ready to mint Vehicle and Synthetic Device"})
 			}
 		}
 	}
 
 	return statuses, nil
+}
+
+// dropOthersVehicle clears a vehicle the record holds that isn't the caller's: a
+// reconnect its previous owner began and left. The caller would be asked to sign for that
+// vehicle otherwise.
+func (s *vehicleOnboardService) dropOthersVehicle(ctx context.Context, record *dbmodels.Onboarding, walletAddress common.Address) error {
+	// A mint that's under way keeps its vehicle, whoever's it is.
+	idle := record.OnboardingStatus < OnboardingStatusMintSubmitUnknown || isFailure(record.OnboardingStatus)
+	if record.VehicleTokenID.IsZero() || !idle {
+		return nil
+	}
+	vehicle, err := s.identitySvc.FetchVehicleByTokenID(record.VehicleTokenID.Int64)
+	if err != nil && !errors.Is(err, core.ErrVehicleNotFound) {
+		return fmt.Errorf("failed to look up the vehicle of the onboarding record: %w", err)
+	}
+	if err == nil && vehicle != nil && vehicle.Owner == walletAddress.String() {
+		return nil
+	}
+	record.VehicleTokenID = null.Int64{}
+	// Only while nothing else moved the record on: a mint may have started since it was read.
+	updated, err := s.repositories.Onboarding.UpdateOnboardingIfStatus(ctx, record, record.OnboardingStatus)
+	if err != nil {
+		return fmt.Errorf("failed to clear the vehicle of the onboarding record: %w", err)
+	}
+	if !updated {
+		return ofKind(ErrVINNotOnboardable, errors.New("the VIN is being onboarded, try again later"))
+	}
+	return nil
 }
 
 // createOnboardingRecordForReconnection creates an onboarding record for a disconnected vehicle that needs reconnection
