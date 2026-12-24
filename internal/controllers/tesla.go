@@ -533,52 +533,53 @@ func extractVehicleTokenId(c *fiber.Ctx) (int64, error) {
 	return tokenID, nil
 }
 
-// translateServiceError converts domain errors to appropriate Fiber HTTP errors
+// translateServiceError converts domain errors to appropriate Fiber HTTP errors, with a
+// reason for the ones a client can act on.
 func (tc *TeslaController) translateServiceError(err error) error {
 	switch {
 	case errors.Is(err, core.ErrUnauthorized):
-		return fiber.NewError(fiber.StatusUnauthorized, err.Error())
+		return helpers.NewReasonError(fiber.StatusUnauthorized, err.Error(), helpers.ReasonTeslaLoginRequired)
 	case errors.Is(err, core.ErrDevLicenseNotAllowed):
 		return fiber.NewError(fiber.StatusUnauthorized, err.Error())
 	case errors.Is(err, core.ErrVehicleNotFound):
-		return fiber.NewError(fiber.StatusNotFound, err.Error())
+		return helpers.NewReasonError(fiber.StatusNotFound, err.Error(), helpers.ReasonVehicleNotFound)
 	case errors.Is(err, core.ErrSyntheticDeviceNotFound):
-		return fiber.NewError(fiber.StatusNotFound, err.Error())
+		return helpers.NewReasonError(fiber.StatusNotFound, err.Error(), helpers.ReasonVehicleNotFound)
 	case errors.Is(err, core.ErrVehicleOwnershipMismatch):
-		return fiber.NewError(fiber.StatusUnauthorized, err.Error())
+		return helpers.NewReasonError(fiber.StatusUnauthorized, err.Error(), helpers.ReasonNotOwner)
 	case errors.Is(err, core.ErrNoCredentials):
-		return fiber.NewError(fiber.StatusUnauthorized, "No credentials found for vehicle. Please reauthenticate.")
+		return helpers.NewReasonError(fiber.StatusUnauthorized, "No credentials found for vehicle. Please reauthenticate.", helpers.ReasonTeslaLoginRequired)
 	case errors.Is(err, core.ErrTokenExpired):
-		return fiber.NewError(fiber.StatusUnauthorized, "Refresh token has expired. Please reauthenticate.")
+		return helpers.NewReasonError(fiber.StatusUnauthorized, "Refresh token has expired. Please reauthenticate.", helpers.ReasonTeslaLoginExpired)
 	case errors.Is(err, core.ErrInvalidAuthCode):
-		return fiber.NewError(fiber.StatusBadRequest, "Authorization code is invalid, expired, or has been revoked. Please try authenticating again.")
+		return helpers.NewReasonError(fiber.StatusBadRequest, "Authorization code is invalid, expired, or has been revoked. Please try authenticating again.", helpers.ReasonInvalidAuthCode)
 	case errors.Is(err, core.ErrInvalidAccessToken):
-		return fiber.NewError(fiber.StatusUnauthorized, "Access token is invalid or malformed. Please reauthenticate.")
+		return helpers.NewReasonError(fiber.StatusUnauthorized, "Access token is invalid or malformed. Please reauthenticate.", helpers.ReasonTeslaLoginRequired)
 	case errors.Is(err, core.ErrMissingScopes):
-		return fiber.NewError(fiber.StatusUnauthorized, "Access token is missing required scopes. Please reauthenticate with the correct permissions.")
+		return helpers.NewReasonError(fiber.StatusUnauthorized, "Access token is missing required scopes. Please reauthenticate with the correct permissions.", helpers.ReasonMissingScopes)
 	case errors.Is(err, core.ErrTelemetryLimitReached):
-		return fiber.NewError(fiber.StatusConflict, "Telemetry subscription limit reached. Vehicle has reached max supported applications and new fleet telemetry requests cannot be added to the vehicle.")
+		return helpers.NewReasonError(fiber.StatusConflict, "Telemetry subscription limit reached. Vehicle has reached max supported applications and new fleet telemetry requests cannot be added to the vehicle.", helpers.ReasonTelemetryLimit)
 	case errors.Is(err, core.ErrTelemetryNotReady):
-		return fiber.NewError(fiber.StatusConflict, "Vehicle is not ready for telemetry subscription. Call GetStatus endpoint to determine next steps.")
+		return helpers.NewReasonError(fiber.StatusConflict, "Vehicle is not ready for telemetry subscription. Call GetStatus endpoint to determine next steps.", helpers.ReasonVehicleNotReady)
 	case errors.Is(err, core.ErrVINDecoding):
-		return fiber.NewError(fiber.StatusFailedDependency, "An error occurred completing tesla authorization")
+		return helpers.NewReasonError(fiber.StatusFailedDependency, "An error occurred completing tesla authorization", helpers.ReasonVINNotSupported)
 	case errors.Is(err, core.ErrOAuthVehiclesFetch):
 		if strings.Contains(err.Error(), "region detection failed") {
-			return fiber.NewError(fiber.StatusInternalServerError, "Region detection failed. Waiting on a fix from Tesla.")
+			return helpers.NewReasonError(fiber.StatusInternalServerError, "Region detection failed. Waiting on a fix from Tesla.", helpers.ReasonTeslaRegion)
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "Couldn't fetch vehicles from Tesla.")
+		return helpers.NewReasonError(fiber.StatusInternalServerError, "Couldn't fetch vehicles from Tesla.", helpers.ReasonTeslaUnavailable)
 	case errors.Is(err, core.ErrHTTPRequest):
 		tc.logger.Err(err).Msg("HTTP request error.")
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to communicate with Tesla servers.")
+		return helpers.NewReasonError(fiber.StatusInternalServerError, "Failed to communicate with Tesla servers.", helpers.ReasonTeslaUnavailable)
 	case errors.Is(err, core.ErrTeslaAPICall):
 		tc.logger.Err(err).Msg("Tesla API error.")
-		return fiber.NewError(fiber.StatusBadGateway, "Tesla API returned an error. Please try again later.")
+		return helpers.NewReasonError(fiber.StatusBadGateway, "Tesla API returned an error. Please try again later.", helpers.ReasonTeslaUnavailable)
 	case errors.Is(err, core.ErrCredentialDecryption):
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to decrypt credentials.")
 	case errors.Is(err, core.ErrTokenRefreshFailed):
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to refresh access token.")
+		return helpers.NewReasonError(fiber.StatusInternalServerError, "Failed to refresh access token.", helpers.ReasonTeslaUnavailable)
 	case errors.Is(err, core.ErrFleetStatusCheck):
-		return fiber.NewError(fiber.StatusInternalServerError, "Error checking fleet status.")
+		return helpers.NewReasonError(fiber.StatusInternalServerError, "Error checking fleet status.", helpers.ReasonTeslaUnavailable)
 	case errors.Is(err, core.ErrTelemetryConfigFailed):
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update telemetry configuration.")
 	case errors.Is(err, core.ErrSubscriptionStatusUpdate):
@@ -593,7 +594,7 @@ func (tc *TeslaController) translateServiceError(err error) error {
 	case errors.Is(err, core.ErrOnboardingRecordCreation):
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create onboarding record.")
 	case errors.Is(err, core.ErrDeviceDefinitionNotFound):
-		return fiber.NewError(fiber.StatusFailedDependency, "An error occurred completing tesla authorization")
+		return helpers.NewReasonError(fiber.StatusFailedDependency, "An error occurred completing tesla authorization", helpers.ReasonVINNotSupported)
 	case errors.Is(err, core.ErrBadRequest):
 		return fiber.NewError(fiber.StatusBadRequest, err.Error())
 	case errors.Is(err, core.ErrUnsupportedCommand):

@@ -183,10 +183,13 @@ func ErrorHandler(c *fiber.Ctx, err error, logger *zerolog.Logger) error {
 	return c.Status(code).JSON(ErrorRes{
 		Code:    code,
 		Message: err.Error(),
+		Reason:  helpers.ReasonOf(err),
 	})
 }
 
 type ErrorRes struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	// Reason names the error for clients that act on it. See helpers.ReasonError.
+	Reason string `json:"reason,omitempty"`
 }

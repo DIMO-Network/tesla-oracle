@@ -110,6 +110,31 @@ func getDetailedStatus(status int) string {
 // Onboarding a VIN requires the caller's own Tesla account to see that vehicle.
 var ErrTeslaLoginRequired = errors.New("log in to Tesla again to continue")
 
+// Kinds of onboarding error a client can act on. The error's text says which VIN or
+// vehicle and why; errors.Is finds the kind.
+var (
+	// ErrVINNotOnboardable: no onboarding of the VIN can move forward. It isn't known,
+	// or is already connected.
+	ErrVINNotOnboardable = errors.New("VIN can't be onboarded")
+	// ErrNotMinted: finalize was called before the mint succeeded.
+	ErrNotMinted = errors.New("not minted yet")
+	// ErrNotOwner: the vehicle belongs to another wallet.
+	ErrNotOwner = errors.New("vehicle is not the wallet's")
+	// ErrOwnerNotConfirmed: identity-api doesn't show the minted vehicle yet. Trying
+	// again can work.
+	ErrOwnerNotConfirmed = errors.New("vehicle owner not confirmed")
+)
+
+// kindError gives an error a kind without changing its text.
+type kindError struct {
+	error
+	kind error
+}
+
+func (e kindError) Unwrap() []error { return []error{e.error, e.kind} }
+
+func ofKind(kind, err error) error { return kindError{error: err, kind: kind} }
+
 // DetailsReadyToFinalize is the verify status detail for a VIN whose mint already
 // succeeded: the caller skips minting and finalizes.
 const DetailsReadyToFinalize = "Ready to finalize"
@@ -290,13 +315,13 @@ func (s *vehicleOnboardService) VerifyVins(ctx context.Context, vinsData []VinWi
 		)
 		if err != nil {
 			if errors.Is(err, repository.ErrOnboardingVehicleNotFound) {
-				return nil, errors.New("could not find vehicles")
+				return nil, ofKind(ErrVINNotOnboardable, errors.New("could not find vehicles"))
 			}
 			return nil, fmt.Errorf("failed to load vehicles from database: %w", err)
 		}
 
 		if len(dbVins) != len(validVins) {
-			return nil, errors.New("some of the VINs are not verified or already onboarded")
+			return nil, ofKind(ErrVINNotOnboardable, errors.New("some of the VINs are not verified or already onboarded"))
 		}
 
 		indexedVins := make(map[string]*dbmodels.Onboarding)
@@ -321,7 +346,7 @@ func (s *vehicleOnboardService) VerifyVins(ctx context.Context, vinsData []VinWi
 					// A mint that succeeded but was never finalized: the caller can finish it,
 					// if the minted vehicle is theirs and its SD is still the one minted.
 					if !s.isResumableMint(ctx, dbVin, walletAddress) {
-						return nil, errors.New("some of the VINs are not verified or already onboarded")
+						return nil, ofKind(ErrVINNotOnboardable, errors.New("some of the VINs are not verified or already onboarded"))
 					}
 					statuses = append(statuses, VinStatus{Vin: vehicle.Vin, Status: "Success", Details: DetailsReadyToFinalize})
 					continue
@@ -407,7 +432,7 @@ func (s *vehicleOnboardService) createOnboardingRecordForReconnection(ctx contex
 			Str("expectedOwner", walletAddress.String()).
 			Str("actualOwner", identityVehicle.Owner).
 			Msg("Vehicle not owned by wallet")
-		return fmt.Errorf("vehicle %d is not owned by wallet %s", vehicle.VehicleTokenID, walletAddress.String())
+		return ofKind(ErrNotOwner, fmt.Errorf("vehicle %d is not owned by wallet %s", vehicle.VehicleTokenID, walletAddress.String()))
 	}
 
 	// This reconnection's own mint, not yet finalized, has a minted record. identity-api
@@ -433,7 +458,7 @@ func (s *vehicleOnboardService) createOnboardingRecordForReconnection(ctx contex
 		localLog.Warn().
 			Int64("syntheticTokenId", identityVehicle.SyntheticDevice.TokenID).
 			Msg("Vehicle already has synthetic device connected")
-		return fmt.Errorf("vehicle %d is already connected with synthetic device %d", vehicle.VehicleTokenID, identityVehicle.SyntheticDevice.TokenID)
+		return ofKind(ErrVINNotOnboardable, fmt.Errorf("vehicle %d is already connected with synthetic device %d", vehicle.VehicleTokenID, identityVehicle.SyntheticDevice.TokenID))
 	}
 
 	// Create onboarding record for reconnection. The upsert overwrites every column,
@@ -507,13 +532,13 @@ func (s *vehicleOnboardService) GetMintDataForVins(ctx context.Context, vins []s
 		)
 		if err != nil {
 			if errors.Is(err, repository.ErrOnboardingVehicleNotFound) {
-				return nil, errors.New("could not find vehicles")
+				return nil, ofKind(ErrVINNotOnboardable, errors.New("could not find vehicles"))
 			}
 			return nil, fmt.Errorf("failed to load vehicles from database: %w", err)
 		}
 
 		if len(dbVins) != len(validVins) {
-			return nil, errors.New("some of the VINs are not verified or already onboarded")
+			return nil, ofKind(ErrVINNotOnboardable, errors.New("some of the VINs are not verified or already onboarded"))
 		}
 
 		for _, dbVin := range dbVins {
@@ -554,7 +579,7 @@ func (s *vehicleOnboardService) GetMintDataForVins(ctx context.Context, vins []s
 				}
 				typedData = s.transactions.GetMintSDTypedDataV2(integrationOrConnectionID, big.NewInt(dbVin.VehicleTokenID.Int64))
 			} else {
-				return nil, errors.New("VIN already fully minted and connected or connection in progress")
+				return nil, ofKind(ErrVINNotOnboardable, errors.New("VIN already fully minted and connected or connection in progress"))
 			}
 
 			vinMintingData := VinTransactionData{
@@ -616,7 +641,7 @@ func (s *vehicleOnboardService) SubmitMintDataForVins(ctx context.Context, minti
 		dbVins, err := s.repositories.Onboarding.GetOnboardingsByVins(ctx, validVins)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return nil, errors.New("could not find vehicles")
+				return nil, ofKind(ErrVINNotOnboardable, errors.New("could not find vehicles"))
 			}
 			return nil, fmt.Errorf("failed to load vehicles from database: %w", err)
 		}
@@ -631,7 +656,7 @@ func (s *vehicleOnboardService) SubmitMintDataForVins(ctx context.Context, minti
 		// blocked the VIN for everyone.
 		for _, mint := range validVinsMintingData {
 			if _, ok := indexedDbVins[mint.Vin]; !ok {
-				return nil, fmt.Errorf("VIN %s has not been verified for onboarding", mint.Vin)
+				return nil, ofKind(ErrVINNotOnboardable, fmt.Errorf("VIN %s has not been verified for onboarding", mint.Vin))
 			}
 		}
 
@@ -722,7 +747,7 @@ func (s *vehicleOnboardService) GetMintStatusForVins(ctx context.Context, vins [
 		dbVins, err := s.repositories.Onboarding.GetOnboardingsByVins(ctx, validVins)
 		if err != nil {
 			if errors.Is(err, repository.ErrOnboardingVehicleNotFound) {
-				return nil, errors.New("could not find vehicles")
+				return nil, ofKind(ErrVINNotOnboardable, errors.New("could not find vehicles"))
 			}
 			return nil, fmt.Errorf("failed to load vehicles from database: %w", err)
 		}
@@ -797,7 +822,7 @@ func (s *vehicleOnboardService) FinalizeOnboarding(ctx context.Context, vins []s
 	dbVins, err := s.repositories.Onboarding.GetOnboardingsByVins(ctx, validVins)
 	if err != nil {
 		if errors.Is(err, repository.ErrOnboardingVehicleNotFound) {
-			return nil, errors.New("could not find vehicles")
+			return nil, ofKind(ErrVINNotOnboardable, errors.New("could not find vehicles"))
 		}
 		return nil, fmt.Errorf("failed to load vehicles from database: %w", err)
 	}
@@ -810,11 +835,11 @@ func (s *vehicleOnboardService) FinalizeOnboarding(ctx context.Context, vins []s
 	for _, vin := range validVins {
 		dbVin, ok := indexedVins[vin]
 		if !ok {
-			return nil, fmt.Errorf("no onboarding in progress for VIN %s", vin)
+			return nil, ofKind(ErrVINNotOnboardable, fmt.Errorf("no onboarding in progress for VIN %s", vin))
 		}
 
 		if !isMinted(dbVin.OnboardingStatus) || !dbVin.VehicleTokenID.Valid || !dbVin.SyntheticTokenID.Valid || !dbVin.WalletIndex.Valid {
-			return nil, fmt.Errorf("VIN %s is not minted yet", vin)
+			return nil, ofKind(ErrNotMinted, fmt.Errorf("VIN %s is not minted yet", vin))
 		}
 
 		// The caller's Tesla login goes onto this vehicle's synthetic device, so the
@@ -917,10 +942,10 @@ func (s *vehicleOnboardService) requireMintedToWallet(ctx context.Context, recor
 		vehicle, err := s.identitySvc.FetchVehicleByTokenID(record.VehicleTokenID.Int64)
 		if err == nil && vehicle != nil && vehicle.Owner != "" {
 			if common.HexToAddress(vehicle.Owner) != walletAddress {
-				return fmt.Errorf("vehicle %d is not owned by wallet %s", record.VehicleTokenID.Int64, walletAddress.Hex())
+				return ofKind(ErrNotOwner, fmt.Errorf("vehicle %d is not owned by wallet %s", record.VehicleTokenID.Int64, walletAddress.Hex()))
 			}
 			if sd := vehicle.SyntheticDevice.TokenID; sd != 0 && sd != record.SyntheticTokenID.Int64 {
-				return fmt.Errorf("vehicle %d has synthetic device %d, not the minted %d", record.VehicleTokenID.Int64, sd, record.SyntheticTokenID.Int64)
+				return ofKind(ErrVINNotOnboardable, fmt.Errorf("vehicle %d has synthetic device %d, not the minted %d", record.VehicleTokenID.Int64, sd, record.SyntheticTokenID.Int64))
 			}
 			return nil
 		}
@@ -929,7 +954,7 @@ func (s *vehicleOnboardService) requireMintedToWallet(ctx context.Context, recor
 			if err == nil {
 				err = errors.New("not indexed yet")
 			}
-			return fmt.Errorf("failed to confirm the owner of vehicle %d: %w", record.VehicleTokenID.Int64, err)
+			return ofKind(ErrOwnerNotConfirmed, fmt.Errorf("failed to confirm the owner of vehicle %d: %w", record.VehicleTokenID.Int64, err))
 		}
 
 		select {
