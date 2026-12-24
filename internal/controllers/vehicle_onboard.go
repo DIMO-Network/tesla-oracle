@@ -152,8 +152,8 @@ func (v *VehicleController) SubmitMintDataForVins(c *fiber.Ctx) error {
 		})
 	}
 
-	// let's log all params here for debugging
-	v.logger.Info().Interface("params", params).Msgf("Submitting mint data for %d VINs for wallet %s", len(params.VinMintingData), walletAddress.Hex())
+	// Not the data itself: it carries the owner's signature.
+	v.logger.Info().Strs("vins", mintingVins(params.VinMintingData)).Msgf("Submitting mint data for %d VINs for wallet %s", len(params.VinMintingData), walletAddress.Hex())
 
 	statuses, err := v.vehicleOnboardService.SubmitMintDataForVins(c.Context(), params.VinMintingData, walletAddress)
 	if err != nil {
@@ -164,6 +164,14 @@ func (v *VehicleController) SubmitMintDataForVins(c *fiber.Ctx) error {
 	return c.JSON(StatusForVinsResponse{
 		Statuses: statuses,
 	})
+}
+
+func mintingVins(data []service.VinTransactionData) []string {
+	vins := make([]string, 0, len(data))
+	for _, d := range data {
+		vins = append(vins, d.Vin)
+	}
+	return vins
 }
 
 // GetMintStatusForVins godoc

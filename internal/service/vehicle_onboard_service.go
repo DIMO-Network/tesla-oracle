@@ -601,7 +601,6 @@ func (s *vehicleOnboardService) GetMintDataForVins(ctx context.Context, vins []s
 func (s *vehicleOnboardService) SubmitMintDataForVins(ctx context.Context, mintingData []VinTransactionData, walletAddress common.Address) ([]VinStatus, error) {
 	localLog := s.logger.With().Str(logfields.FunctionName, "SubmitMintDataForVins").Logger()
 	localLog.Debug().Msg("Submitting VINs to mint")
-	localLog.Debug().Interface("params", mintingData).Msg("Got params")
 
 	validVins := make([]string, 0, len(mintingData))
 	validVinsMintingData := make([]VinTransactionData, 0, len(mintingData))
