@@ -46,7 +46,7 @@ func App(
 	})
 	// First middleware: bound request body decompression before anything reads the body.
 	app.Use(fibercommon.DecompressionLimit(bodyLimit))
-	app.Use(metrics.HTTPMetricsMiddleware)
+	app.Use(metrics.HTTPMetricsMiddleware, helpers.KeepReason)
 
 	app.Use(fiberrecover.New(fiberrecover.Config{
 		Next:              nil,
@@ -183,7 +183,7 @@ func ErrorHandler(c *fiber.Ctx, err error, logger *zerolog.Logger) error {
 	return c.Status(code).JSON(ErrorRes{
 		Code:    code,
 		Message: err.Error(),
-		Reason:  helpers.ReasonOf(err),
+		Reason:  helpers.ReasonFor(c, err),
 	})
 }
 

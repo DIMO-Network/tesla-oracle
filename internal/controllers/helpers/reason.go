@@ -32,6 +32,29 @@ type ReasonError struct {
 	Reason string
 }
 
+const reasonLocal = "errorReason"
+
+// KeepReason passes on the Fiber error inside a ReasonError, and keeps its reason for
+// ReasonFor. The metrics middleware takes any other type for a 500.
+func KeepReason(c *fiber.Ctx) error {
+	err := c.Next()
+	var e *ReasonError
+	if errors.As(err, &e) {
+		c.Locals(reasonLocal, e.Reason)
+		return e.Err
+	}
+	return err
+}
+
+// ReasonFor returns the reason of the error the request ended in, or "".
+func ReasonFor(c *fiber.Ctx, err error) string {
+	if reason := ReasonOf(err); reason != "" {
+		return reason
+	}
+	reason, _ := c.Locals(reasonLocal).(string)
+	return reason
+}
+
 func NewReasonError(status int, message, reason string) error {
 	return &ReasonError{Err: fiber.NewError(status, message), Reason: reason}
 }
