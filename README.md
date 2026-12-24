@@ -27,7 +27,7 @@ Tesla Auth → List Vehicles → Virtual Key → Verify → Mint Data → Sign �
 1. **Authorize with Tesla** - OAuth flow with Tesla
 2. **`POST /v1/vehicles`** - Get owned vehicles (`vin`, `externalId`, `device_definition_id`, MMY)
 3. **Select vehicle** from the list
-4. **`GET /v1/virtual-key?vin=<vin>`** - Check virtual key pairing status
+4. **`GET /v1/virtual-key?vin=<vin>`** - Check virtual key pairing status, and what the car needs before it can send data (`action`: `open_tesla_deeplink`, `prompt_toggle`, `update_firmware`, or `set_telemetry_config` when nothing is left to do)
 5. **Depending on the status handle virtual key step with Tesla app**
 6. **`POST /v1/vehicle/verify`** - Verify vehicle with `{vins: [vin]}` payload
 7. **`GET /v1/vehicle/mint?vins=<vin>`** - Get signing payload for the VIN
@@ -43,6 +43,29 @@ Tesla Auth → List Vehicles → Virtual Key → Verify → Mint Data → Sign �
 10. **`GET /v1/vehicle/mint/status?vins=<vin>`** - Poll for mint completion
 11. **`POST /v1/vehicle/finalize`** - Complete onboarding with `{vins: [vin]}`
 12. **Response**: `{vehicles: [{vin, vehicleTokenId, syntheticTokenId}]}`
+
+A car whose VIN can't be decoded is left out of step 2, unless no car on the account can be.
+
+**Errors** carry a `reason` when a client can act on them. Match on it, not on the message:
+
+| Reason | Meaning |
+| --- | --- |
+| `missing_scopes` | The Tesla login leaves out permissions DIMO needs |
+| `invalid_auth_code` | Tesla's code was already used, or expired |
+| `tesla_login_required` | No current Tesla login, or it doesn't list the car: log in to Tesla again |
+| `tesla_login_expired` | The car's stored Tesla login ended |
+| `tesla_unavailable`, `tesla_region` | Tesla didn't answer as expected: try again later |
+| `vin_not_supported` | No car on the account could be decoded |
+| `vin_not_onboardable` | The VIN isn't ready to onboard, or is already connected |
+| `not_minted` | Finalize was called before the mint succeeded |
+| `owner_not_confirmed` | The minted vehicle isn't indexed yet: finalize again |
+| `not_owner`, `vehicle_not_found` | The vehicle belongs to another wallet, or doesn't exist |
+| `vehicle_not_ready` | `/start` needs something from the person first: see the status endpoint |
+| `telemetry_limit` | Too many apps already stream from this car |
+
+An error without a `reason` (such as a 401 for the DIMO token itself) isn't about Tesla.
+
+**Login with DIMO** (login.dimo.org) runs this flow from the browser, so its origin is in `route.cors.allowOrigins` in the chart.
 
 **WebView Integration Flow**:
 

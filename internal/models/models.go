@@ -117,6 +117,11 @@ const (
 type VirtualKeyStatusResponse struct {
 	Added  bool             `json:"added"`
 	Status VirtualKeyStatus `json:"status" swaggertype:"string"`
+	// Action is what the car needs before it can send data: open_tesla_deeplink (pair
+	// the virtual key), prompt_toggle (allow streaming in the car) or update_firmware.
+	// set_telemetry_config means nothing is left for the person to do. Left out when it
+	// can't be told.
+	Action string `json:"action,omitempty"`
 }
 
 func (s VirtualKeyStatus) String() string {

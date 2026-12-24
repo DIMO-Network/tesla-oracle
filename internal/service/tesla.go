@@ -342,11 +342,23 @@ func (ts *TeslaService) CompleteOAuthFlow(ctx context.Context, walletAddress com
 
 	// Process each vehicle
 	response := make([]models.TeslaVehicleRes, 0, len(vehicles))
+	var skippedErr error
 	for _, v := range vehicles {
+		// Update DB credentials if requested (for reauthentication). First, as a connected
+		// car needs its new tokens even while its VIN can't be decoded.
+		if updateDBCredentials {
+			ts.updateOwnedDeviceCredentials(ctx, v.VIN, ownedVehicleTokenIDs, creds)
+		}
+
 		// Decode VIN
 		ddRes, err := ts.decodeTeslaVIN(v.VIN)
 		if err != nil {
 			ts.logger.Err(err).Str("vin", v.VIN).Msg("Failed to decode Tesla VIN.")
+			// One car we can't read doesn't hide the others on the account.
+			if errors.Is(err, core.ErrVINDecoding) || errors.Is(err, core.ErrDeviceDefinitionNotFound) {
+				skippedErr = err
+				continue
+			}
 			return nil, err
 		}
 
@@ -355,11 +367,6 @@ func (ts *TeslaService) CompleteOAuthFlow(ctx context.Context, walletAddress com
 			if err := ts.processVehicleOnboarding(ctx, v.VIN, v.ID, ddRes.DeviceDefinitionID); err != nil {
 				return nil, err
 			}
-		}
-
-		// Update DB credentials if requested (for reauthentication)
-		if updateDBCredentials {
-			ts.updateOwnedDeviceCredentials(ctx, v.VIN, ownedVehicleTokenIDs, creds)
 		}
 
 		// Build response
@@ -373,6 +380,10 @@ func (ts *TeslaService) CompleteOAuthFlow(ctx context.Context, walletAddress com
 				DeviceDefinitionID: ddRes.DeviceDefinitionID,
 			},
 		})
+	}
+
+	if len(response) == 0 && skippedErr != nil {
+		return nil, skippedErr
 	}
 
 	return response, nil
@@ -504,8 +515,24 @@ func (ts *TeslaService) GetVirtualKeyStatus(ctx context.Context, vin string, wal
 	} else {
 		response.Status = models.Unpaired
 	}
+	response.Action = ts.actionBeforeOnboarding(fleetStatus)
 
 	return &response, nil
+}
+
+// actionBeforeOnboarding is what GetVehicleStatus will ask for once the car is
+// onboarded, or "" when it can't be told. Polling is internal: a polled car needs
+// nothing from the person either.
+func (ts *TeslaService) actionBeforeOnboarding(fleetStatus *core.VehicleFleetStatus) string {
+	decision, err := DecisionTreeAction(fleetStatus, 0)
+	if err != nil {
+		ts.logger.Warn().Err(err).Msg("Can't tell what the car needs before onboarding.")
+		return ""
+	}
+	if decision.Action == ActionStartPolling {
+		return ActionSetTelemetryConfig
+	}
+	return decision.Action
 }
 
 // ValidateCommandRequest validates command request and returns synthetic device

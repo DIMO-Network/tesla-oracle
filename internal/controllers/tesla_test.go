@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -632,6 +633,173 @@ func (s *TeslaControllerTestSuite) TestGetVirtualKeyStatus() {
 
 	mockCredStore.AssertExpectations(s.T())
 	mockTeslaService.AssertExpectations(s.T())
+}
+
+// The action says what the person has to do before the car can send data, before
+// anything is minted.
+func (s *TeslaControllerTestSuite) TestGetVirtualKeyStatusAction() {
+	for _, tt := range []struct {
+		name   string
+		fleet  core.VehicleFleetStatus
+		status string
+		action string
+	}{
+		{
+			name:   "key needed",
+			fleet:  core.VehicleFleetStatus{VehicleCommandProtocolRequired: true},
+			status: "Unpaired", action: service.ActionOpenTeslaDeeplink,
+		},
+		{
+			name:   "key paired",
+			fleet:  core.VehicleFleetStatus{VehicleCommandProtocolRequired: true, KeyPaired: true},
+			status: "Paired", action: service.ActionSetTelemetryConfig,
+		},
+		{
+			name:   "streaming allowed, no key needed",
+			fleet:  core.VehicleFleetStatus{FirmwareVersion: "2025.21.11", SafetyScreenStreamingToggleEnabled: new(true)},
+			status: "Unpaired", action: service.ActionSetTelemetryConfig,
+		},
+		{
+			name:   "streaming switched off in the car",
+			fleet:  core.VehicleFleetStatus{FirmwareVersion: "2025.21.11", SafetyScreenStreamingToggleEnabled: new(false)},
+			status: "Unpaired", action: service.ActionPromptToggle,
+		},
+		{
+			name:   "firmware too old",
+			fleet:  core.VehicleFleetStatus{FirmwareVersion: "2024.1.1"},
+			status: "Unpaired", action: service.ActionUpdateFirmware,
+		},
+		{
+			name:   "polled car needs nothing from the person",
+			fleet:  core.VehicleFleetStatus{FirmwareVersion: "2025.21.11", DiscountedDeviceData: true},
+			status: "Incapable", action: service.ActionSetTelemetryConfig,
+		},
+		{
+			name:   "unreadable firmware",
+			fleet:  core.VehicleFleetStatus{FirmwareVersion: "garbage"},
+			status: "Unpaired", action: "",
+		},
+	} {
+		s.Run(tt.name, func() {
+			settings, logger, repos := s.createTestDependencies()
+			mockTeslaService, mockCredStore, _, _ := s.setupGenericMocks(MockConfig{FleetStatus: &tt.fleet, NeedsCredStore: true})
+			repos.Credential = mockCredStore
+			tokenManager := core.NewTeslaTokenManager(new(cipher.ROT13Cipher), repos.Vehicle, mockTeslaService, logger)
+			teslaSvc := service.NewTeslaService(settings, logger, repos, mockTeslaService, nil, nil, nil, *tokenManager)
+			controller := NewTeslaController(settings, logger, teslaSvc, nil, nil)
+
+			app := s.setupFiberApp("/v1/virtual-key", "GET", controller.GetVirtualKeyStatus)
+			req := test.BuildRequest("GET", "/v1/virtual-key?vin="+vin, "")
+			s.Require().NoError(test.GenerateJWT(req))
+			resp, err := app.Test(req)
+			s.Require().NoError(err)
+
+			var body map[string]any
+			s.assertJSONResponse(resp, &body, fiber.StatusOK)
+			s.Equal(tt.status, body["status"])
+			if tt.action == "" {
+				s.NotContains(body, "action")
+			} else {
+				s.Equal(tt.action, body["action"])
+			}
+		})
+	}
+}
+
+// One car DIMO can't read must not hide the others on the account.
+func (s *TeslaControllerTestSuite) TestListVehiclesSkipsUnreadableCars() {
+	const unreadable = "1HGCM82633A000001"
+	for _, tt := range []struct {
+		name   string
+		vins   []string
+		status int
+		listed []string
+	}{
+		{"no cars", nil, fiber.StatusOK, []string{}},
+		{"first can't be decoded", []string{unreadable, vin}, fiber.StatusOK, []string{vin}},
+		{"last can't be decoded", []string{vin, unreadable}, fiber.StatusOK, []string{vin}},
+		{"none can be decoded", []string{unreadable}, fiber.StatusFailedDependency, nil},
+	} {
+		s.Run(tt.name, func() {
+			settings, logger, repos := s.createTestDependencies()
+			token := generateTokenWithClaims()
+			tesla := new(test.MockTeslaFleetAPIService)
+			tesla.On("CompleteTeslaAuthCodeExchange", mock.Anything, "testAuthCode", "https://example.com/callback").Return(&core.TeslaAuthCodeResponse{
+				AccessToken: token, RefreshToken: "mockRefreshToken", Expiry: time.Now().Add(time.Hour),
+			}, nil)
+			cars := make([]core.TeslaVehicle, 0, len(tt.vins))
+			for i, v := range tt.vins {
+				cars = append(cars, core.TeslaVehicle{VIN: v, ID: i + 1})
+			}
+			tesla.On("GetVehicles", mock.Anything, token).Return(cars, nil)
+			definitions := new(test.MockDeviceDefinitionsAPIService)
+			definitions.On("DecodeVin", unreadable, "USA").Return((*service.DecodeVinResponse)(nil), errors.New("no match"))
+			definitions.On("DecodeVin", vin, "USA").Return(&service.DecodeVinResponse{DeviceDefinitionID: "12345"}, nil)
+			identity := new(test.MockIdentityAPIService)
+			identity.On("FetchDeviceDefinitionByID", "12345").Return(&mods.DeviceDefinition{DeviceDefinitionID: "12345", Model: "Model 3", Year: 2019}, nil)
+
+			repos.Credential = repository.NewTempCredsStore(new(cipher.ROT13Cipher))
+			tokenManager := core.NewTeslaTokenManager(new(cipher.ROT13Cipher), repos.Vehicle, tesla, logger)
+			teslaSvc := service.NewTeslaService(settings, logger, repos, tesla, identity, definitions, nil, *tokenManager)
+			app := s.setupTestAppForListVehicles(NewTeslaController(settings, logger, teslaSvc, nil, nil))
+			req := httptest.NewRequest("POST", "/v1/vehicles", strings.NewReader(`{"authorizationCode": "testAuthCode", "redirectUri": "https://example.com/callback"}`))
+			req.Header.Set("Content-Type", "application/json")
+			s.Require().NoError(test.GenerateJWT(req))
+			resp, err := app.Test(req)
+			s.Require().NoError(err)
+			s.Equal(tt.status, resp.StatusCode)
+			if tt.status != fiber.StatusOK {
+				return
+			}
+			var body CompleteOAuthExchangeResponseWrapper
+			s.assertJSONResponse(resp, &body, fiber.StatusOK)
+			got := make([]string, 0)
+			for _, v := range body.Vehicles {
+				got = append(got, v.VIN)
+			}
+			s.Equal(tt.listed, got)
+		})
+	}
+}
+
+// A connected car gets its new tokens on reauthentication even while its VIN can't be
+// decoded.
+func (s *TeslaControllerTestSuite) TestReauthenticateUnreadableCar() {
+	settings, logger, repos := s.createTestDependencies()
+	device := models.SyntheticDevice{
+		Address: common.HexToAddress(walletAddress).Bytes(), Vin: vin, WalletChildNumber: null.IntFrom(1),
+		VehicleTokenID: null.IntFrom(vehicleTokenID), TokenID: null.IntFrom(456),
+	}
+	s.Require().NoError(device.Insert(s.ctx, s.pdb.DBS().Writer, boil.Infer()))
+
+	token := generateTokenWithClaims()
+	tesla := new(test.MockTeslaFleetAPIService)
+	tesla.On("CompleteTeslaAuthCodeExchange", mock.Anything, "testAuthCode", "https://example.com/callback").Return(&core.TeslaAuthCodeResponse{
+		AccessToken: token, RefreshToken: "mockRefreshToken", Expiry: time.Now().Add(time.Hour),
+	}, nil)
+	tesla.On("GetVehicles", mock.Anything, token).Return([]core.TeslaVehicle{{VIN: vin, ID: 1}}, nil)
+	definitions := new(test.MockDeviceDefinitionsAPIService)
+	definitions.On("DecodeVin", vin, "USA").Return((*service.DecodeVinResponse)(nil), errors.New("no match"))
+	wallet := common.HexToAddress(walletAddress)
+	identity := new(test.MockIdentityAPIService)
+	identity.On("FetchVehiclesByWalletAddress", wallet.String()).Return([]mods.Vehicle{{TokenID: vehicleTokenID, Owner: wallet.String()}}, nil)
+
+	repos.Vehicle = repository.NewVehicleRepository(&s.pdb, new(cipher.ROT13Cipher), logger)
+	repos.Credential = repository.NewTempCredsStore(new(cipher.ROT13Cipher))
+	tokenManager := core.NewTeslaTokenManager(new(cipher.ROT13Cipher), repos.Vehicle, tesla, logger)
+	teslaSvc := service.NewTeslaService(settings, logger, repos, tesla, identity, definitions, nil, *tokenManager)
+	app := s.setupTestAppForReauthenticate(NewTeslaController(settings, logger, teslaSvc, nil, nil))
+	req := httptest.NewRequest("POST", "/v1/reauthenticate", strings.NewReader(`{"authorizationCode": "testAuthCode", "redirectUri": "https://example.com/callback"}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.Require().NoError(test.GenerateJWT(req))
+	resp, err := app.Test(req)
+	s.Require().NoError(err)
+	s.Equal(fiber.StatusFailedDependency, resp.StatusCode)
+
+	updated, err := repos.Vehicle.GetSyntheticDeviceByVin(s.ctx, vin)
+	s.Require().NoError(err)
+	s.NotEmpty(updated.AccessToken.String)
+	s.NotEmpty(updated.RefreshToken.String)
 }
 
 func (s *TeslaControllerTestSuite) TestGetStatus() {
