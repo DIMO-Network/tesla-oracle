@@ -133,6 +133,7 @@ route:
     allowOrigins:
       - https://tesla-oracle.dimo.zone
       - https://app.dimo.zone
+      - https://login.dimo.org
       - https://localtesla.dimo.org:4443
     allowCredentials: true
 publicKeyRoute:

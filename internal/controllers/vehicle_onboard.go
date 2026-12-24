@@ -3,6 +3,7 @@ package controllers
 import (
 	"errors"
 
+	"github.com/DIMO-Network/tesla-oracle/internal/controllers/helpers"
 	"github.com/DIMO-Network/tesla-oracle/internal/service"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/gofiber/fiber/v2"
@@ -27,6 +28,33 @@ func onboardingErrorStatus(err error) int {
 		return fiber.StatusForbidden
 	}
 	return fiber.StatusBadRequest
+}
+
+// onboardingErrorReason names an onboarding service error a client can act on, or
+// returns "".
+func onboardingErrorReason(err error) string {
+	switch {
+	case errors.Is(err, service.ErrTeslaLoginRequired):
+		return helpers.ReasonTeslaLoginRequired
+	case errors.Is(err, service.ErrVINNotOnboardable):
+		return helpers.ReasonVINNotOnboardable
+	case errors.Is(err, service.ErrNotMinted):
+		return helpers.ReasonNotMinted
+	case errors.Is(err, service.ErrNotOwner):
+		return helpers.ReasonNotOwner
+	case errors.Is(err, service.ErrOwnerNotConfirmed):
+		return helpers.ReasonOwnerNotConfirmed
+	}
+	return ""
+}
+
+// onboardingErrorResponse answers with an onboarding service error.
+func onboardingErrorResponse(c *fiber.Ctx, err error) error {
+	body := fiber.Map{"error": err.Error()}
+	if reason := onboardingErrorReason(err); reason != "" {
+		body["reason"] = reason
+	}
+	return c.Status(onboardingErrorStatus(err)).JSON(body)
 }
 
 // VerifyVins godoc
@@ -56,9 +84,7 @@ func (v *VehicleController) VerifyVins(c *fiber.Ctx) error {
 	statuses, err := v.vehicleOnboardService.VerifyVins(c.Context(), params.Vins, walletAddress)
 	if err != nil {
 		v.logger.Error().Err(err).Msg("Failed to verify VINs")
-		return c.Status(onboardingErrorStatus(err)).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return onboardingErrorResponse(c, err)
 	}
 
 	return c.JSON(StatusForVinsResponse{
@@ -92,9 +118,7 @@ func (v *VehicleController) GetMintDataForVins(c *fiber.Ctx) error {
 	mintingData, err := v.vehicleOnboardService.GetMintDataForVins(c.Context(), params.Vins, walletAddress)
 	if err != nil {
 		v.logger.Error().Err(err).Msg("Failed to get mint data for VINs")
-		return c.Status(onboardingErrorStatus(err)).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return onboardingErrorResponse(c, err)
 	}
 
 	v.logger.Info().Interface("mintingData", mintingData).Msgf("Returning minting data for %d VINs", len(mintingData))
@@ -128,20 +152,26 @@ func (v *VehicleController) SubmitMintDataForVins(c *fiber.Ctx) error {
 		})
 	}
 
-	// let's log all params here for debugging
-	v.logger.Info().Interface("params", params).Msgf("Submitting mint data for %d VINs for wallet %s", len(params.VinMintingData), walletAddress.Hex())
+	// Not the data itself: it carries the owner's signature.
+	v.logger.Info().Strs("vins", mintingVins(params.VinMintingData)).Msgf("Submitting mint data for %d VINs for wallet %s", len(params.VinMintingData), walletAddress.Hex())
 
 	statuses, err := v.vehicleOnboardService.SubmitMintDataForVins(c.Context(), params.VinMintingData, walletAddress)
 	if err != nil {
 		v.logger.Error().Err(err).Msg("Failed to submit mint data for VINs")
-		return c.Status(onboardingErrorStatus(err)).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return onboardingErrorResponse(c, err)
 	}
 
 	return c.JSON(StatusForVinsResponse{
 		Statuses: statuses,
 	})
+}
+
+func mintingVins(data []service.VinTransactionData) []string {
+	vins := make([]string, 0, len(data))
+	for _, d := range data {
+		vins = append(vins, d.Vin)
+	}
+	return vins
 }
 
 // GetMintStatusForVins godoc
@@ -168,9 +198,7 @@ func (v *VehicleController) GetMintStatusForVins(c *fiber.Ctx) error {
 	statuses, err := v.vehicleOnboardService.GetMintStatusForVins(c.Context(), params.Vins)
 	if err != nil {
 		v.logger.Error().Err(err).Msg("Failed to get mint status for VINs")
-		return c.Status(onboardingErrorStatus(err)).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return onboardingErrorResponse(c, err)
 	}
 
 	return c.JSON(StatusForVinsResponse{
@@ -205,9 +233,7 @@ func (v *VehicleController) FinalizeOnboarding(c *fiber.Ctx) error {
 	vehicles, err := v.vehicleOnboardService.FinalizeOnboarding(c.Context(), params.Vins, walletAddress)
 	if err != nil {
 		v.logger.Error().Err(err).Msg("Failed to finalize onboarding")
-		return c.Status(onboardingErrorStatus(err)).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return onboardingErrorResponse(c, err)
 	}
 
 	return c.JSON(FinalizeResponse{

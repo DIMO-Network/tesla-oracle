@@ -255,7 +255,8 @@ func (w *OnboardingWorker) MintVehicleWithSDAndUpdate(ctx context.Context, recor
 			},
 		}
 		w.logger.Debug().Str(logfields.VIN, args.VIN).Str(logfields.FunctionName, "MintVehicleWithSDAndUpdate").
-			Interface("mintInput", mintInput).Msg("Minting OnboardingService with SD Input")
+			Str(logfields.DefinitionID, mintInput.DeviceDefinitionId).Str("syntheticDeviceAddress", sdAddress.Hex()).
+			Msg("Minting OnboardingService with SD Input")
 
 		if args.Sacd == nil {
 			return func() (*big.Int, *big.Int, error) {

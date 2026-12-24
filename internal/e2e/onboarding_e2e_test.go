@@ -433,6 +433,7 @@ func TestTeslaOnboardingE2E(t *testing.T) {
 
 		code, _, raw := h.verify(jwtB, vin5, 0)
 		require.Equal(t, http.StatusForbidden, code, raw)
+		require.Contains(t, raw, `"reason":"tesla_login_required"`)
 		code, body := h.call(http.MethodGet, "/v1/vehicle/mint?vins="+vin5, jwtB, nil)
 		require.Equal(t, http.StatusForbidden, code, string(body))
 		code, body = h.call(http.MethodPost, "/v1/vehicle/mint", jwtB, map[string]any{"vinMintingData": []any{map[string]any{"vin": vin5, "signature": "0x01"}}})
@@ -449,6 +450,13 @@ func TestTeslaOnboardingE2E(t *testing.T) {
 		// Mallory's own VIN, with its record gone: submit no longer creates one.
 		code, body = h.call(http.MethodPost, "/v1/vehicle/mint", jwtB, map[string]any{"vinMintingData": []any{map[string]any{"vin": vinB, "signature": "0x01"}}})
 		require.Equal(t, http.StatusBadRequest, code, string(body))
+		require.Contains(t, string(body), `"reason":"vin_not_onboardable"`)
+
+		// A refused DIMO token says nothing about Tesla: signing in to Tesla again
+		// wouldn't help.
+		code, body = h.call(http.MethodGet, "/v1/settings", "not-a-token", nil)
+		require.Equal(t, http.StatusUnauthorized, code, string(body))
+		require.NotContains(t, string(body), "reason")
 		require.Equal(t, 0, h.count(`SELECT count(*) FROM tesla_oracle.onboarding WHERE vin=$1`, vinB))
 
 		require.Equal(t, before, snapshot(), "attacker calls must not change any row")

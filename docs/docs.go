@@ -1067,6 +1067,10 @@ const docTemplate = `{
         "github_com_DIMO-Network_tesla-oracle_internal_models.VirtualKeyStatusResponse": {
             "type": "object",
             "properties": {
+                "action": {
+                    "description": "Action is what the car needs before it can send data: open_tesla_deeplink (pair\nthe virtual key), prompt_toggle (allow streaming in the car) or update_firmware.\nset_telemetry_config means nothing is left for the person to do. Left out when it\ncan't be told.",
+                    "type": "string"
+                },
                 "added": {
                     "type": "boolean"
                 },

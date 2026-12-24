@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"github.com/rs/zerolog"
@@ -131,4 +132,51 @@ func (t *TeslaFleetAPIServiceTestSuite) TestSubscribeForTelemetryData_Errror_Cas
 
 		t.EqualError(err, tst.expectedError)
 	}
+}
+
+// The shared HTTP client turns every refusal into its own error; what Tesla meant by it
+// must still be readable.
+func (t *TeslaFleetAPIServiceTestSuite) TestRefusalsKeepTheirMeaning() {
+	httpmock.Activate()
+	defer httpmock.DeactivateAndReset()
+	u := fmt.Sprintf("%s/api/1/vehicles/fleet_status", mockTeslaFleetBaseURL)
+
+	for _, tt := range []struct {
+		status int
+		want   error
+		not    error
+	}{
+		{http.StatusUnauthorized, ErrFleetAPIUnauthorized, ErrWrongRegion},
+		{http.StatusForbidden, ErrFleetAPIUnauthorized, ErrWrongRegion},
+		{http.StatusMisdirectedRequest, ErrWrongRegion, ErrFleetAPIUnauthorized},
+		{http.StatusNotFound, ErrHTTPRequest, ErrFleetAPIUnauthorized},
+	} {
+		t.Run(http.StatusText(tt.status), func() {
+			httpmock.RegisterResponder(http.MethodPost, u, httpmock.NewStringResponder(tt.status, `{"error":"no"}`))
+			_, err := t.SUT.VirtualKeyConnectionStatus(t.ctx, "someToken", "RandomVin")
+			t.Require().ErrorIs(err, tt.want)
+			t.Require().ErrorIs(err, ErrHTTPRequest)
+			t.Require().NotErrorIs(err, tt.not)
+		})
+	}
+}
+
+func (t *TeslaFleetAPIServiceTestSuite) TestRefreshTokenLogsNoTokens() {
+	httpmock.Activate()
+	defer httpmock.DeactivateAndReset()
+	httpmock.RegisterResponder(http.MethodPost, "https://token.example/token", httpmock.NewStringResponder(http.StatusOK,
+		`{"access_token":"new-access","refresh_token":"new-refresh","expires_in":300}`))
+
+	var logs bytes.Buffer
+	logger := zerolog.New(&logs).Level(zerolog.DebugLevel)
+	settings := *t.settings
+	tokenURL, _ := url.Parse("https://token.example/token")
+	settings.TeslaTokenURL = *tokenURL
+	sut, err := NewTeslaFleetAPIService(&settings, &logger)
+	t.Require().NoError(err)
+
+	tokens, err := sut.RefreshToken(t.ctx, "old-refresh")
+	t.Require().NoError(err)
+	t.Require().Equal("new-access", tokens.AccessToken)
+	t.Require().NotRegexp("old-refresh|new-access|new-refresh", logs.String())
 }

@@ -14,6 +14,12 @@ var (
 	ErrCredentialDecryption     = errors.New("failed to decrypt credentials")
 	ErrTokenExpired             = errors.New("refresh token has expired")
 	ErrTokenRefreshFailed       = errors.New("failed to refresh access token")
+	// ErrTeslaLoginEnded means Tesla no longer accepts the stored login: only logging in
+	// to Tesla again helps.
+	ErrTeslaLoginEnded = errors.New("tesla login ended")
+	// ErrDecoderUnavailable means a VIN could not be looked up, which says nothing about
+	// whether DIMO supports the car.
+	ErrDecoderUnavailable       = errors.New("VIN decoder unavailable")
 	ErrFleetStatusCheck         = errors.New("error checking fleet status")
 	ErrTelemetryNotReady        = errors.New("vehicle not ready for telemetry subscription")
 	ErrTelemetryLimitReached    = errors.New("telemetry subscription limit reached")
