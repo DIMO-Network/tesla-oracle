@@ -763,7 +763,7 @@ func (s *TeslaControllerTestSuite) TestListVehiclesSkipsUnreadableCars() {
 }
 
 // A connected car gets its new tokens on reauthentication even while its VIN can't be
-// decoded.
+// decoded, and is in the answer: clients take a missing car for the wrong Tesla account.
 func (s *TeslaControllerTestSuite) TestReauthenticateUnreadableCar() {
 	settings, logger, repos := s.createTestDependencies()
 	device := models.SyntheticDevice{
@@ -794,7 +794,9 @@ func (s *TeslaControllerTestSuite) TestReauthenticateUnreadableCar() {
 	s.Require().NoError(test.GenerateJWT(req))
 	resp, err := app.Test(req)
 	s.Require().NoError(err)
-	s.Equal(fiber.StatusFailedDependency, resp.StatusCode)
+	var body CompleteOAuthExchangeResponseWrapper
+	s.assertJSONResponse(resp, &body, fiber.StatusOK)
+	s.Equal([]mods.TeslaVehicleRes{{ExternalID: "1", VIN: vin}}, body.Vehicles)
 
 	updated, err := repos.Vehicle.GetSyntheticDeviceByVin(s.ctx, vin)
 	s.Require().NoError(err)

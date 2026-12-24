@@ -5,10 +5,12 @@ import (
 	"context"
 	er "errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	shttp "github.com/DIMO-Network/shared/pkg/http"
 	"github.com/DIMO-Network/shared/pkg/logfields"
 	"github.com/DIMO-Network/tesla-oracle/internal/config"
 	"github.com/DIMO-Network/tesla-oracle/internal/core"
@@ -340,26 +342,36 @@ func (ts *TeslaService) CompleteOAuthFlow(ctx context.Context, walletAddress com
 		}
 	}
 
+	// Before anything slow: a connected car needs its new tokens even while its VIN, or
+	// another one, can't be decoded.
+	if updateDBCredentials {
+		for _, vin := range vins {
+			ts.updateOwnedDeviceCredentials(ctx, vin, ownedVehicleTokenIDs, creds)
+		}
+	}
+
 	// Process each vehicle
 	response := make([]models.TeslaVehicleRes, 0, len(vehicles))
+	skipped := 0
 	var skippedErr error
-	for _, v := range vehicles {
-		// Update DB credentials if requested (for reauthentication). First, as a connected
-		// car needs its new tokens even while its VIN can't be decoded.
-		if updateDBCredentials {
-			ts.updateOwnedDeviceCredentials(ctx, v.VIN, ownedVehicleTokenIDs, creds)
-		}
-
-		// Decode VIN
-		ddRes, err := ts.decodeTeslaVIN(v.VIN)
+	decoded := ts.decodeTeslaVINs(ctx, vins, maxDecodeTime)
+	for i, v := range vehicles {
+		ddRes, err := decoded[i].definition, decoded[i].err
 		if err != nil {
 			ts.logger.Err(err).Str("vin", v.VIN).Msg("Failed to decode Tesla VIN.")
-			// One car we can't read doesn't hide the others on the account.
-			if errors.Is(err, core.ErrVINDecoding) || errors.Is(err, core.ErrDeviceDefinitionNotFound) {
-				skippedErr = err
+			if updateDBCredentials {
+				// Its tokens are stored, so it's in the answer. Left out, it would read as
+				// a car the Tesla account doesn't have.
+				response = append(response, models.TeslaVehicleRes{ExternalID: strconv.Itoa(v.ID), VIN: v.VIN})
 				continue
 			}
-			return nil, err
+			// One car we can't read doesn't hide the others on the account. If none can be
+			// read, an outage says more than a car we don't support.
+			skipped++
+			if skippedErr == nil || errors.Is(err, core.ErrDecoderUnavailable) {
+				skippedErr = err
+			}
+			continue
 		}
 
 		// Handle onboarding if requested
@@ -382,6 +394,9 @@ func (ts *TeslaService) CompleteOAuthFlow(ctx context.Context, walletAddress com
 		})
 	}
 
+	if skipped > 0 {
+		ts.logger.Warn().Int("skipped", skipped).Int("cars", len(vehicles)).Msg("Left cars out of a Tesla account's list.")
+	}
 	if len(response) == 0 && skippedErr != nil {
 		return nil, skippedErr
 	}
@@ -501,7 +516,7 @@ func (ts *TeslaService) GetVirtualKeyStatus(ctx context.Context, vin string, wal
 	// Check fleet status
 	fleetStatus, err := ts.fleetAPISvc.VirtualKeyConnectionStatus(ctx, teslaAuth.AccessToken, vin)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", core.ErrFleetStatusCheck, err.Error())
+		return nil, fleetStatusError(err)
 	}
 
 	fleetTelemetryCapable := IsFleetTelemetryCapable(fleetStatus)
@@ -778,35 +793,98 @@ func (ts *TeslaService) validateVehicleOwnership(tokenID int64, walletAddress co
 	return nil
 }
 
-// decodeTeslaVIN decodes a Tesla VIN to get device definition information.
-func (ts *TeslaService) decodeTeslaVIN(vin string) (*models.DeviceDefinition, error) {
-	decodeVIN, err := ts.ddSvc.DecodeVin(vin, "USA")
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s", core.ErrVINDecoding, err.Error())
-	}
+const (
+	// maxDecodeTime bounds decoding all of an account's cars. The gateway gives up on a
+	// request after a minute, and the one-time code it came with is lost then.
+	maxDecodeTime = 35 * time.Second
+	// maxParallelDecodes keeps a large account from flooding the decoder.
+	maxParallelDecodes = 8
+	// definitionRetry is how often a definition that isn't indexed yet is asked for.
+	definitionRetry = 5 * time.Second
+)
 
-	dd, err := ts.getOrWaitForDeviceDefinition(decodeVIN.DeviceDefinitionID)
-	if err != nil {
-		return nil, err
-	}
-
-	return dd, nil
+// decodedVIN is a VIN's definition, or why there is none.
+type decodedVIN struct {
+	definition *models.DeviceDefinition
+	err        error
 }
 
-// getOrWaitForDeviceDefinition waits for a device definition to become available.
-func (ts *TeslaService) getOrWaitForDeviceDefinition(deviceDefinitionID string) (*models.DeviceDefinition, error) {
-	ts.logger.Debug().Str(logfields.DefinitionID, deviceDefinitionID).Msg("Waiting for device definition")
-	for i := 0; i < 12; i++ {
-		definition, err := ts.identitySvc.FetchDeviceDefinitionByID(deviceDefinitionID)
-		if err != nil || definition == nil || definition.DeviceDefinitionID == "" {
-			time.Sleep(5 * time.Second)
-			ts.logger.Debug().Str(logfields.DefinitionID, deviceDefinitionID).Msgf("Still waiting, retry %d", i+1)
-			continue
-		}
-		return definition, nil
+// decodeTeslaVINs decodes VINs side by side and returns the results in the same order,
+// within maxTime: a car that takes longer fails alone.
+func (ts *TeslaService) decodeTeslaVINs(ctx context.Context, vins []string, maxTime time.Duration) []decodedVIN {
+	ctx, cancel := context.WithTimeout(ctx, maxTime)
+	defer cancel()
+
+	type indexed struct {
+		decodedVIN
+		i int
+	}
+	// Buffered, so a decode that outlasts this call can still end.
+	done := make(chan indexed, len(vins))
+	slots := make(chan struct{}, maxParallelDecodes)
+	for i, vin := range vins {
+		go func() {
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			case <-ctx.Done():
+				return
+			}
+			definition, err := ts.decodeTeslaVIN(ctx, vin)
+			done <- indexed{decodedVIN{definition, err}, i}
+		}()
 	}
 
-	return nil, core.ErrDeviceDefinitionNotFound
+	decoded := make([]decodedVIN, len(vins))
+	for i := range decoded {
+		decoded[i].err = fmt.Errorf("%w: took longer than %s", core.ErrDecoderUnavailable, maxTime)
+	}
+	// A definition still missing at the end is answered just after the time is up.
+	timeUp := time.After(maxTime + 50*time.Millisecond)
+	for range vins {
+		select {
+		case d := <-done:
+			decoded[d.i] = d.decodedVIN
+		case <-timeUp:
+			return decoded
+		}
+	}
+	return decoded
+}
+
+// decodeTeslaVIN decodes a Tesla VIN to get device definition information.
+func (ts *TeslaService) decodeTeslaVIN(ctx context.Context, vin string) (*models.DeviceDefinition, error) {
+	decodeVIN, err := ts.ddSvc.DecodeVin(vin, "USA")
+	if err != nil {
+		var responseErr shttp.ResponseError
+		if errors.As(err, &responseErr) && (responseErr.StatusCode == http.StatusBadRequest || responseErr.StatusCode == http.StatusNotFound) {
+			return nil, fmt.Errorf("%w: %s", core.ErrVINDecoding, err.Error())
+		}
+		return nil, fmt.Errorf("%w: %s", core.ErrDecoderUnavailable, err.Error())
+	}
+
+	return ts.getOrWaitForDeviceDefinition(ctx, decodeVIN.DeviceDefinitionID)
+}
+
+// getOrWaitForDeviceDefinition waits for a device definition to become available, until
+// ctx ends.
+func (ts *TeslaService) getOrWaitForDeviceDefinition(ctx context.Context, deviceDefinitionID string) (*models.DeviceDefinition, error) {
+	ts.logger.Debug().Str(logfields.DefinitionID, deviceDefinitionID).Msg("Waiting for device definition")
+	for {
+		definition, err := ts.identitySvc.FetchDeviceDefinitionByID(deviceDefinitionID)
+		if err == nil && definition != nil && definition.DeviceDefinitionID != "" {
+			return definition, nil
+		}
+		select {
+		case <-ctx.Done():
+			if err != nil {
+				return nil, fmt.Errorf("%w: %s", core.ErrDecoderUnavailable, err.Error())
+			}
+			return nil, core.ErrDeviceDefinitionNotFound
+		case <-time.After(definitionRetry):
+			ts.logger.Debug().Str(logfields.DefinitionID, deviceDefinitionID).Msg("Still waiting for device definition")
+		}
+	}
 }
 
 // startStreamingOrPolling determines whether to start streaming telemetry data or polling for a Tesla vehicle.
@@ -819,7 +897,7 @@ func (ts *TeslaService) startStreamingOrPolling(ctx context.Context, sd *dbmodel
 
 	accessToken, err := ts.authManager.GetOrRefreshAccessToken(ctx, sd)
 	if err != nil {
-		return err
+		return refreshError(err)
 	}
 
 	resp, err := ts.decideOnAction(ctx, sd, accessToken, tokenID)
@@ -894,13 +972,33 @@ func (ts *TeslaService) startLegacyPolling(ctx context.Context, sd *dbmodels.Syn
 	return nil
 }
 
+// fleetStatusError keeps one cause apart from the others: Tesla refusing the login, which
+// the person can put right.
+func fleetStatusError(err error) error {
+	if errors.Is(err, core.ErrFleetAPIUnauthorized) {
+		return fmt.Errorf("%w: %w: %s", core.ErrFleetStatusCheck, core.ErrFleetAPIUnauthorized, err.Error())
+	}
+	return fmt.Errorf("%w: %s", core.ErrFleetStatusCheck, err.Error())
+}
+
+// refreshError says whether a failed refresh ended the Tesla login or may work later.
+func refreshError(err error) error {
+	if errors.Is(err, core.ErrTokenExpired) || errors.Is(err, core.ErrCredentialDecryption) {
+		return err
+	}
+	if decision, decisionErr := TokenRefreshDecisionTree(err); decisionErr == nil && decision.Action == ActionLoginRequired {
+		return fmt.Errorf("%w: %w: %s", core.ErrTokenRefreshFailed, core.ErrTeslaLoginEnded, err.Error())
+	}
+	return fmt.Errorf("%w: %s", core.ErrTokenRefreshFailed, err.Error())
+}
+
 // decideOnAction determines the next action for a Tesla vehicle based on its fleet status.
 // It retrieves the vehicle's connection status and evaluates the appropriate action using a decision tree.
 func (ts *TeslaService) decideOnAction(ctx context.Context, sd *dbmodels.SyntheticDevice, accessToken string, tokenID int64) (*models.StatusDecision, error) {
 	// get vehicle status
 	connectionStatus, err := ts.fleetAPISvc.VirtualKeyConnectionStatus(ctx, accessToken, sd.Vin)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", core.ErrFleetStatusCheck, err.Error())
+		return nil, fleetStatusError(err)
 	}
 
 	ts.logger.Debug().

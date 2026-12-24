@@ -46,16 +46,18 @@ Tesla Auth → List Vehicles → Virtual Key → Verify → Mint Data → Sign �
 
 A car whose VIN can't be decoded is left out of step 2, unless no car on the account can be.
 
+**`POST /v1/reauthenticate`** takes the same body as step 2 when a connected car needs a new Tesla login. The new tokens go to every car on that Tesla account that the caller owns. The answer lists every car on the account; one that can't be decoded right now has only its `vin` and `externalId`.
+
 **Errors** carry a `reason` when a client can act on them. Match on it, not on the message:
 
 | Reason | Meaning |
 | --- | --- |
 | `missing_scopes` | The Tesla login leaves out permissions DIMO needs |
 | `invalid_auth_code` | Tesla's code was already used, or expired |
-| `tesla_login_required` | No current Tesla login, or it doesn't list the car: log in to Tesla again |
+| `tesla_login_required` | No current Tesla login, Tesla refuses it, or it doesn't list the car: log in to Tesla again |
 | `tesla_login_expired` | The car's stored Tesla login ended |
 | `tesla_unavailable`, `tesla_region` | Tesla didn't answer as expected: try again later |
-| `vin_not_supported` | No car on the account could be decoded |
+| `vin_not_supported` | DIMO can't read any car on the account |
 | `vin_not_onboardable` | The VIN isn't ready to onboard, or is already connected |
 | `not_minted` | Finalize was called before the mint succeeded |
 | `owner_not_confirmed` | The minted vehicle isn't indexed yet: finalize again |
